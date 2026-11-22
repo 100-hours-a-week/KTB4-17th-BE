@@ -20,6 +20,9 @@ import lombok.NoArgsConstructor;
 @Table(name = "recommendation_cycles")
 public class RecommendationCycle {
 
+    private static final long FIRST_RANDOM_KEY = 0L;
+    private static final long FIRST_USER_ID = 0L;
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -64,5 +67,20 @@ public class RecommendationCycle {
         this.cursorUserId = startUserId;
         this.status = RecommendationCycleStatus.ACTIVE;
         this.createdAt = createdAt;
+    }
+
+    public void moveCursorTo(Long randomKey, Long userId) {
+        this.cursorRandomKey = randomKey;
+        this.cursorUserId = userId;
+    }
+
+    public void wrap() {
+        this.isWrapped = true;
+        moveCursorTo(FIRST_RANDOM_KEY, FIRST_USER_ID);
+    }
+
+    public void complete(LocalDateTime now) {
+        this.status = RecommendationCycleStatus.COMPLETED;
+        this.completedAt = now;
     }
 }
