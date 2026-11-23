@@ -20,6 +20,10 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -120,6 +124,90 @@ class RecommendationBatchCreateServiceIntegrationTest {
         assertThat(cycle.isWrapped()).isFalse();
         assertThat(cycle.getStatus()).isEqualTo(RecommendationCycleStatus.ACTIVE);
         assertThat(cycle.getCompletedAt()).isNull();
+    }
+
+    @Test
+    void READY_배치를_생성해도_기존_ACTIVE_배치는_유지한다() {
+        Fixture fixture = candidates(305);
+        Long activeBatchId = service.createRecommendationBatch(fixture.requesterUserId())
+            .orElseThrow()
+            .batchId();
+
+        Long readyBatchId = service.createReadyBatch(fixture.requesterUserId())
+            .orElseThrow()
+            .batchId();
+        Long repeatedReadyBatchId = service.createReadyBatch(fixture.requesterUserId())
+            .orElseThrow()
+            .batchId();
+
+        RecommendationBatch activeBatch = batchRepository.findById(activeBatchId).orElseThrow();
+        RecommendationBatch readyBatch = batchRepository.findById(readyBatchId).orElseThrow();
+        assertThat(repeatedReadyBatchId).isEqualTo(readyBatchId);
+        assertThat(activeBatch.getStatus()).isEqualTo(RecommendationBatchStatus.ACTIVE);
+        assertThat(activeBatch.getActivatedAt()).isNotNull();
+        assertThat(readyBatch.getStatus()).isEqualTo(RecommendationBatchStatus.READY);
+        assertThat(readyBatch.getActivatedAt()).isNull();
+        assertThat(batchRepository.count()).isEqualTo(2);
+        assertThat(itemRepository.findAllByRecommendationBatchId(activeBatchId)).hasSize(300);
+        assertThat(itemRepository.findAllByRecommendationBatchId(readyBatchId)).hasSize(5);
+        assertThat(itemRepository.count()).isEqualTo(305);
+    }
+
+    @Test
+    void READY_배치_저장에_실패하면_기존_ACTIVE_배치와_사이클_커서를_유지한다() {
+        Fixture fixture = candidates(305);
+        Long activeBatchId = service.createRecommendationBatch(fixture.requesterUserId())
+            .orElseThrow()
+            .batchId();
+        doThrow(new IllegalStateException()).when(itemRepository).saveAll(any());
+
+        assertThatThrownBy(() -> service.createReadyBatch(fixture.requesterUserId()))
+            .isInstanceOf(IllegalStateException.class);
+
+        assertThat(batchRepository.findByUserIdAndStatus(
+            fixture.requesterUserId(), RecommendationBatchStatus.ACTIVE))
+            .get()
+            .extracting(RecommendationBatch::getId)
+            .isEqualTo(activeBatchId);
+        assertThat(batchRepository.findByUserIdAndStatus(
+            fixture.requesterUserId(), RecommendationBatchStatus.READY)).isEmpty();
+        RecommendationCycle cycle = cycleRepository.findById(fixture.cycleId()).orElseThrow();
+        assertThat(cycle.getCursorRandomKey()).isEqualTo(300L);
+        assertThat(cycle.getCursorUserId()).isEqualTo(fixture.candidateUserIds().get(299));
+        assertThat(cycle.isWrapped()).isFalse();
+        assertThat(cycle.getStatus()).isEqualTo(RecommendationCycleStatus.ACTIVE);
+    }
+
+    @Test
+    void READY_배치를_동시에_요청해도_하나만_생성한다() throws Exception {
+        Fixture fixture = candidates(305);
+        service.createRecommendationBatch(fixture.requesterUserId()).orElseThrow();
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        CountDownLatch start = new CountDownLatch(1);
+        try {
+            Future<Long> first = executor.submit(() -> {
+                start.await();
+                return service.createReadyBatch(fixture.requesterUserId())
+                    .orElseThrow()
+                    .batchId();
+            });
+            Future<Long> second = executor.submit(() -> {
+                start.await();
+                return service.createReadyBatch(fixture.requesterUserId())
+                    .orElseThrow()
+                    .batchId();
+            });
+
+            start.countDown();
+            assertThat(first.get()).isEqualTo(second.get());
+        } finally {
+            executor.shutdownNow();
+        }
+
+        assertThat(batchRepository.findByUserIdAndStatus(
+            fixture.requesterUserId(), RecommendationBatchStatus.READY)).isPresent();
+        assertThat(batchRepository.count()).isEqualTo(2);
+        assertThat(itemRepository.count()).isEqualTo(305);
     }
 
     private Fixture candidates(int count) {

@@ -104,6 +104,31 @@ class RecommendationBatchControllerTest {
     }
 
     @Test
+    void READY_배치를_생성하면_201과_배치_정보를_반환한다() throws Exception {
+        given(service.createReadyBatch(5L)).willReturn(
+            Optional.of(new RecommendationBatchCreateResponse(
+                43L, LocalDateTime.of(2026, 9, 25, 12, 35))));
+
+        mockMvc.perform(post("/api/v1/recommendation-batches/ready"))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.message")
+                .value("recommendation_ready_batch_create_success"))
+            .andExpect(jsonPath("$.data.batchId").value(43))
+            .andExpect(jsonPath("$.data.createdAt").value("2026-09-25T12:35:00"));
+        verify(service).createReadyBatch(5L);
+    }
+
+    @Test
+    void READY_배치로_만들_후보가_없으면_204를_반환한다() throws Exception {
+        given(service.createReadyBatch(5L)).willReturn(Optional.empty());
+
+        mockMvc.perform(post("/api/v1/recommendation-batches/ready"))
+            .andExpect(status().isNoContent())
+            .andExpect(content().string(""));
+        verify(service).createReadyBatch(5L);
+    }
+
+    @Test
     void 권한이_없는_사용자의_요청에는_403을_반환한다() throws Exception {
         given(service.createRecommendationBatch(5L)).willThrow(
             new RecommendationBusinessException(RecommendationErrorCode.REQUESTER_NOT_ACTIVE));

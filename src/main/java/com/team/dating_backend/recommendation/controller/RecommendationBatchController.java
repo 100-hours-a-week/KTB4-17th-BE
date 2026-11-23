@@ -41,6 +41,19 @@ public class RecommendationBatchController {
             .body(SuccessResponse.of("recommendation_batch_create_success", response.get()));
     }
 
+    @PostMapping("/ready")
+    public ResponseEntity<SuccessResponse<RecommendationBatchCreateResponse>> createReadyBatch(
+        @AuthenticationPrincipal ServiceAuthenticationPrincipal principal) {
+        Optional<RecommendationBatchCreateResponse> response = recommendationBatchCreateService
+            .createReadyBatch(principal.userId());
+        if (response.isEmpty()) {
+            return ResponseEntity.noContent().build();
+        }
+        return ResponseEntity.status(HttpStatus.CREATED)
+            .body(SuccessResponse.of(
+                "recommendation_ready_batch_create_success", response.get()));
+    }
+
     @GetMapping("/active")
     public ResponseEntity<SuccessResponse<RecommendationBatchGetResponse>> getActiveRecommendationBatch(
         @AuthenticationPrincipal ServiceAuthenticationPrincipal principal) {

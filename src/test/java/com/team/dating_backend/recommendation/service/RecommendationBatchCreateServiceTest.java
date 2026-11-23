@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
@@ -102,6 +103,91 @@ class RecommendationBatchCreateServiceTest {
 
         verifyNoInteractions(cycleSelectionService, recommendationItemRepository);
         verify(recommendationBatchRepository, never()).save(any());
+    }
+
+    @Test
+    void 다음_추천_후보를_READY_배치로_저장한다() {
+        givenActiveRequester();
+        RecommendationBatch activeBatch = mock(RecommendationBatch.class);
+        given(recommendationBatchRepository.findByUserIdAndStatus(
+            5L, RecommendationBatchStatus.ACTIVE)).willReturn(Optional.of(activeBatch));
+        given(cycleSelectionService.selectCandidates(5L, 300)).willReturn(selection(
+            List.of(position(12L, 400L), position(14L, 500L)),
+            false,
+            RecommendationGenerationType.DEFAULT));
+
+        var response = service.createReadyBatch(5L).orElseThrow();
+
+        ArgumentCaptor<RecommendationBatch> batchCaptor = ArgumentCaptor.forClass(
+            RecommendationBatch.class);
+        verify(recommendationBatchRepository).save(batchCaptor.capture());
+        RecommendationBatch readyBatch = batchCaptor.getValue();
+        assertThat(response.batchId()).isEqualTo(42L);
+        assertThat(readyBatch.getStatus()).isEqualTo(RecommendationBatchStatus.READY);
+        assertThat(readyBatch.getActivatedAt()).isNull();
+        assertThat(readyBatch.getRecommendationCycleId()).isEqualTo(7L);
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<RecommendationItem>> items = ArgumentCaptor.forClass(List.class);
+        verify(recommendationItemRepository).saveAll(items.capture());
+        assertThat(items.getValue())
+            .extracting(RecommendationItem::getCandidateUserId)
+            .containsExactlyInAnyOrder(12L, 14L);
+        assertThat(items.getValue())
+            .extracting(RecommendationItem::getRankingOrder)
+            .containsExactly(1, 2);
+    }
+
+    @Test
+    void 이미_READY_배치가_있으면_기존_배치를_반환한다() {
+        givenActiveRequester();
+        RecommendationBatch activeBatch = mock(RecommendationBatch.class);
+        RecommendationBatch readyBatch = mock(RecommendationBatch.class);
+        given(readyBatch.getId()).willReturn(43L);
+        given(readyBatch.getCreatedAt()).willReturn(LocalDateTime.now());
+        given(recommendationBatchRepository.findByUserIdAndStatus(
+            5L, RecommendationBatchStatus.ACTIVE)).willReturn(Optional.of(activeBatch));
+        given(recommendationBatchRepository.findByUserIdAndStatus(
+            5L, RecommendationBatchStatus.READY)).willReturn(Optional.of(readyBatch));
+
+        assertThat(service.createReadyBatch(5L).orElseThrow().batchId()).isEqualTo(43L);
+
+        verifyNoInteractions(cycleSelectionService, recommendationItemRepository);
+        verify(recommendationBatchRepository, never()).save(any());
+    }
+
+    @Test
+    void 현재_사이클의_후보를_모두_조회하면_새_사이클로_READY_배치를_생성한다() {
+        givenActiveRequester();
+        RecommendationBatch activeBatch = mock(RecommendationBatch.class);
+        given(recommendationBatchRepository.findByUserIdAndStatus(
+            5L, RecommendationBatchStatus.ACTIVE)).willReturn(Optional.of(activeBatch));
+        given(cycleSelectionService.selectCandidates(5L, 300))
+            .willReturn(
+                selection(List.of(), true, RecommendationGenerationType.DEFAULT),
+                selection(
+                    List.of(position(12L, 400L), position(14L, 500L)),
+                    false,
+                    RecommendationGenerationType.DEFAULT));
+
+        assertThat(service.createReadyBatch(5L)).isPresent();
+
+        verify(cycleSelectionService, times(2))
+            .selectCandidates(5L, 300);
+        verify(recommendationBatchRepository).save(any(RecommendationBatch.class));
+        verify(recommendationItemRepository).saveAll(any());
+    }
+
+    @Test
+    void ACTIVE_배치가_없으면_READY_배치_생성을_거부한다() {
+        givenActiveRequester();
+
+        assertThatThrownBy(() -> service.createReadyBatch(5L))
+            .isInstanceOf(RecommendationBusinessException.class)
+            .extracting("errorCode")
+            .isEqualTo(RecommendationErrorCode.RESOURCE_NOT_AVAILABLE);
+
+        verifyNoInteractions(cycleSelectionService, recommendationItemRepository);
     }
 
     @Test
