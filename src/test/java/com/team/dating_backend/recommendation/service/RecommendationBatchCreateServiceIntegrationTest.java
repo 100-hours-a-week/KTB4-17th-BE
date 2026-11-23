@@ -47,7 +47,13 @@ import jakarta.persistence.EntityManager;
         "spring.jpa.hibernate.ddl-auto=validate"
     }
 )
-@Import({RecommendationBatchCreateService.class, RecommendationCycleSelectionService.class})
+@Import(
+    {
+        RecommendationBatchCreateService.class,
+        RecommendationBatchTransitionService.class,
+        RecommendationCycleSelectionService.class
+    }
+)
 @Testcontainers(disabledWithoutDocker = true)
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 class RecommendationBatchCreateServiceIntegrationTest {
@@ -62,12 +68,15 @@ class RecommendationBatchCreateServiceIntegrationTest {
     private RecommendationBatchCreateService service;
 
     @Autowired
+    private RecommendationBatchTransitionService transitionService;
+
+    @Autowired
     private RecommendationBatchRepository batchRepository;
 
     @MockitoSpyBean
     private RecommendationItemRepository itemRepository;
 
-    @Autowired
+    @MockitoSpyBean
     private RecommendationCycleRepository cycleRepository;
 
     @Autowired
@@ -208,6 +217,102 @@ class RecommendationBatchCreateServiceIntegrationTest {
             fixture.requesterUserId(), RecommendationBatchStatus.READY)).isPresent();
         assertThat(batchRepository.count()).isEqualTo(2);
         assertThat(itemRepository.count()).isEqualTo(305);
+    }
+
+    @Test
+    void READY를_ACTIVE로_전환하고_기존_배치와_이전_사이클을_삭제한다() {
+        Fixture fixture = candidates(300);
+        Long activeBatchId = service.createRecommendationBatch(fixture.requesterUserId())
+            .orElseThrow()
+            .batchId();
+        Long readyBatchId = service.createReadyBatch(fixture.requesterUserId())
+            .orElseThrow()
+            .batchId();
+        RecommendationBatch readyBatch = batchRepository.findById(readyBatchId).orElseThrow();
+        Long nextCycleId = readyBatch.getRecommendationCycleId();
+        assertThat(nextCycleId).isNotEqualTo(fixture.cycleId());
+
+        var response = transitionService.transition(
+            fixture.requesterUserId(), activeBatchId).orElseThrow();
+
+        assertThat(response.batchId()).isEqualTo(readyBatchId);
+        assertThat(batchRepository.findById(activeBatchId)).isEmpty();
+        assertThat(itemRepository.findAllByRecommendationBatchId(activeBatchId)).isEmpty();
+        assertThat(batchRepository.findByUserIdAndStatus(
+            fixture.requesterUserId(), RecommendationBatchStatus.ACTIVE))
+            .get()
+            .extracting(RecommendationBatch::getId)
+            .isEqualTo(readyBatchId);
+        assertThat(itemRepository.findAllByRecommendationBatchId(readyBatchId)).hasSize(300);
+        assertThat(cycleRepository.findById(fixture.cycleId())).isEmpty();
+        assertThat(cycleRepository.findById(nextCycleId)).isPresent();
+        assertThat(batchRepository.count()).isOne();
+    }
+
+    @Test
+    void 같은_ACTIVE의_전환을_동시에_요청해도_배치는_한번만_교체한다() throws Exception {
+        Fixture fixture = candidates(305);
+        Long activeBatchId = service.createRecommendationBatch(fixture.requesterUserId())
+            .orElseThrow()
+            .batchId();
+        Long readyBatchId = service.createReadyBatch(fixture.requesterUserId())
+            .orElseThrow()
+            .batchId();
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        CountDownLatch start = new CountDownLatch(1);
+        try {
+            Future<Long> first = executor.submit(() -> {
+                start.await();
+                return transitionService.transition(fixture.requesterUserId(), activeBatchId)
+                    .orElseThrow()
+                    .batchId();
+            });
+            Future<Long> second = executor.submit(() -> {
+                start.await();
+                return transitionService.transition(fixture.requesterUserId(), activeBatchId)
+                    .orElseThrow()
+                    .batchId();
+            });
+
+            start.countDown();
+            assertThat(first.get()).isEqualTo(readyBatchId);
+            assertThat(second.get()).isEqualTo(readyBatchId);
+        } finally {
+            executor.shutdownNow();
+        }
+
+        assertThat(batchRepository.count()).isOne();
+        assertThat(itemRepository.count()).isEqualTo(5);
+    }
+
+    @Test
+    void 전환_중_실패하면_기존_ACTIVE와_READY를_유지한다() {
+        Fixture fixture = candidates(300);
+        Long activeBatchId = service.createRecommendationBatch(fixture.requesterUserId())
+            .orElseThrow()
+            .batchId();
+        Long readyBatchId = service.createReadyBatch(fixture.requesterUserId())
+            .orElseThrow()
+            .batchId();
+        doThrow(new IllegalStateException()).when(cycleRepository)
+            .deleteById(fixture.cycleId());
+
+        assertThatThrownBy(() -> transitionService.transition(
+            fixture.requesterUserId(), activeBatchId))
+            .isInstanceOf(IllegalStateException.class);
+
+        assertThat(batchRepository.findByUserIdAndStatus(
+            fixture.requesterUserId(), RecommendationBatchStatus.ACTIVE))
+            .get()
+            .extracting(RecommendationBatch::getId)
+            .isEqualTo(activeBatchId);
+        assertThat(batchRepository.findByUserIdAndStatus(
+            fixture.requesterUserId(), RecommendationBatchStatus.READY))
+            .get()
+            .extracting(RecommendationBatch::getId)
+            .isEqualTo(readyBatchId);
+        assertThat(itemRepository.count()).isEqualTo(600);
+        assertThat(cycleRepository.findById(fixture.cycleId())).isPresent();
     }
 
     private Fixture candidates(int count) {

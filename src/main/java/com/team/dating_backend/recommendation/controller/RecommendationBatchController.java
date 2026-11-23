@@ -3,9 +3,11 @@ package com.team.dating_backend.recommendation.controller;
 import com.team.dating_backend.common.dto.response.SuccessResponse;
 import com.team.dating_backend.recommendation.dto.response.RecommendationBatchCreateResponse;
 import com.team.dating_backend.recommendation.dto.response.RecommendationBatchGetResponse;
+import com.team.dating_backend.recommendation.dto.response.RecommendationBatchTransitionResponse;
 import com.team.dating_backend.recommendation.dto.response.RecommendationItemsGetResponse;
 import com.team.dating_backend.recommendation.service.RecommendationBatchCreateService;
 import com.team.dating_backend.recommendation.service.RecommendationBatchGetService;
+import com.team.dating_backend.recommendation.service.RecommendationBatchTransitionService;
 import com.team.dating_backend.recommendation.service.RecommendationItemGetService;
 import com.team.dating_backend.security.ServiceAuthenticationPrincipal;
 import java.util.Optional;
@@ -27,6 +29,7 @@ public class RecommendationBatchController {
 
     private final RecommendationBatchCreateService recommendationBatchCreateService;
     private final RecommendationBatchGetService recommendationBatchGetService;
+    private final RecommendationBatchTransitionService recommendationBatchTransitionService;
     private final RecommendationItemGetService recommendationItemGetService;
 
     @PostMapping
@@ -52,6 +55,19 @@ public class RecommendationBatchController {
         return ResponseEntity.status(HttpStatus.CREATED)
             .body(SuccessResponse.of(
                 "recommendation_ready_batch_create_success", response.get()));
+    }
+
+    @PostMapping("/{activeBatchId}/transition")
+    public ResponseEntity<SuccessResponse<RecommendationBatchTransitionResponse>> transitionBatch(
+        @AuthenticationPrincipal ServiceAuthenticationPrincipal principal,
+        @PathVariable Long activeBatchId) {
+        Optional<RecommendationBatchTransitionResponse> response = recommendationBatchTransitionService
+            .transition(principal.userId(), activeBatchId);
+        if (response.isEmpty()) {
+            return ResponseEntity.noContent().build();
+        }
+        return ResponseEntity.ok(SuccessResponse.of(
+            "recommendation_batch_transition_success", response.get()));
     }
 
     @GetMapping("/active")

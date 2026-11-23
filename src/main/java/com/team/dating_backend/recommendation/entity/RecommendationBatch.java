@@ -67,4 +67,9 @@ public class RecommendationBatch {
         this.activatedAt = activatedAt;
     }
 
+    public void activate(LocalDateTime activatedAt) {
+        this.status = RecommendationBatchStatus.ACTIVE;
+        this.activatedAt = activatedAt;
+    }
+
 }

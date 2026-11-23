@@ -15,6 +15,7 @@ import com.team.dating_backend.common.exception.RequestValidationException;
 import com.team.dating_backend.profile.enums.JobCategory;
 import com.team.dating_backend.recommendation.dto.response.RecommendationBatchCreateResponse;
 import com.team.dating_backend.recommendation.dto.response.RecommendationBatchGetResponse;
+import com.team.dating_backend.recommendation.dto.response.RecommendationBatchTransitionResponse;
 import com.team.dating_backend.recommendation.dto.response.RecommendationCandidateResponse;
 import com.team.dating_backend.recommendation.dto.response.RecommendationItemPageInfo;
 import com.team.dating_backend.recommendation.dto.response.RecommendationItemResponse;
@@ -24,6 +25,7 @@ import com.team.dating_backend.recommendation.enums.RecommendationErrorCode;
 import com.team.dating_backend.recommendation.exception.RecommendationBusinessException;
 import com.team.dating_backend.recommendation.service.RecommendationBatchCreateService;
 import com.team.dating_backend.recommendation.service.RecommendationBatchGetService;
+import com.team.dating_backend.recommendation.service.RecommendationBatchTransitionService;
 import com.team.dating_backend.recommendation.service.RecommendationItemGetService;
 import com.team.dating_backend.security.ServiceAuthenticationPrincipal;
 import java.time.Instant;
@@ -73,6 +75,9 @@ class RecommendationBatchControllerTest {
 
     @MockitoBean
     private RecommendationBatchGetService recommendationBatchGetService;
+
+    @MockitoBean
+    private RecommendationBatchTransitionService recommendationBatchTransitionService;
 
     @MockitoBean
     private RecommendationItemGetService recommendationItemGetService;
@@ -126,6 +131,29 @@ class RecommendationBatchControllerTest {
             .andExpect(status().isNoContent())
             .andExpect(content().string(""));
         verify(service).createReadyBatch(5L);
+    }
+
+    @Test
+    void 배치를_전환하면_200과_새_ACTIVE_배치_ID를_반환한다() throws Exception {
+        given(recommendationBatchTransitionService.transition(5L, 42L))
+            .willReturn(Optional.of(new RecommendationBatchTransitionResponse(43L)));
+
+        mockMvc.perform(post("/api/v1/recommendation-batches/42/transition"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.message").value("recommendation_batch_transition_success"))
+            .andExpect(jsonPath("$.data.batchId").value(43));
+        verify(recommendationBatchTransitionService).transition(5L, 42L);
+    }
+
+    @Test
+    void 전환할_READY_배치가_없으면_204를_반환한다() throws Exception {
+        given(recommendationBatchTransitionService.transition(5L, 42L))
+            .willReturn(Optional.empty());
+
+        mockMvc.perform(post("/api/v1/recommendation-batches/42/transition"))
+            .andExpect(status().isNoContent())
+            .andExpect(content().string(""));
+        verify(recommendationBatchTransitionService).transition(5L, 42L);
     }
 
     @Test
