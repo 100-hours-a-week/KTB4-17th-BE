@@ -11,7 +11,10 @@ import com.team.dating_backend.profile.enums.Drinking;
 import com.team.dating_backend.profile.enums.Religion;
 import com.team.dating_backend.profile.enums.Smoking;
 import com.team.dating_backend.recommendation.entity.RecommendationBatch;
+import com.team.dating_backend.recommendation.entity.RecommendationCycle;
 import com.team.dating_backend.recommendation.entity.RecommendationItem;
+import com.team.dating_backend.recommendation.enums.RecommendationBatchStatus;
+import com.team.dating_backend.recommendation.enums.RecommendationGenerationType;
 import com.team.dating_backend.user.entity.User;
 import com.team.dating_backend.user.entity.UserBlock;
 import com.team.dating_backend.user.enums.Gender;
@@ -29,6 +32,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -70,7 +74,13 @@ class RecommendationProfileAccessIntegrationTest {
         candidate = activeUser(Gender.FEMALE, LocalDate.of(1996, 1, 1));
         candidateProfile = profile(candidate, (short) 170, Religion.NONE, Drinking.NEVER,
             Smoking.NON_SMOKER);
-        batch = new RecommendationBatch(requester.getId(), LocalDateTime.now());
+        LocalDateTime now = LocalDateTime.now();
+        RecommendationCycle cycle = new RecommendationCycle(
+            requester.getId(), 100L, 0L, now);
+        entityManager.persist(cycle);
+        batch = new RecommendationBatch(
+            requester.getId(), cycle.getId(), RecommendationGenerationType.DEFAULT,
+            RecommendationBatchStatus.ACTIVE, false, now, now);
         entityManager.persist(batch);
         entityManager.persist(new RecommendationItem(batch.getId(), candidate.getId(), 1));
         entityManager.flush();
@@ -103,6 +113,30 @@ class RecommendationProfileAccessIntegrationTest {
     }
 
     @Test
+    void 추천_아이템은_배치_내_노출_순서를_기준으로_페이지를_조회한다() {
+        User thirdCandidate = activeUser(Gender.FEMALE, LocalDate.of(1996, 1, 1));
+        profile(thirdCandidate, (short) 170, Religion.NONE, Drinking.NEVER,
+            Smoking.NON_SMOKER);
+        entityManager.persist(new RecommendationItem(
+            batch.getId(), thirdCandidate.getId(), 3));
+        User secondCandidate = activeUser(Gender.FEMALE, LocalDate.of(1996, 1, 1));
+        profile(secondCandidate, (short) 170, Religion.NONE, Drinking.NEVER,
+            Smoking.NON_SMOKER);
+        entityManager.persist(new RecommendationItem(
+            batch.getId(), secondCandidate.getId(), 2));
+        entityManager.flush();
+
+        assertThat(repository.findEligibleItems(
+            batch.getId(), requester.getId(), null, PageRequest.of(0, 10)))
+            .extracting(RecommendationItemCandidateRow::rankingOrder)
+            .containsExactly(1, 2, 3);
+        assertThat(repository.findEligibleItems(
+            batch.getId(), requester.getId(), 1, PageRequest.of(0, 10)))
+            .extracting(RecommendationItemCandidateRow::rankingOrder)
+            .containsExactly(2, 3);
+    }
+
+    @Test
     void 다른_사용자의_추천_배치는_조회_권한을_부여하지_않는다() {
         User otherViewer = activeUser();
         entityManager.flush();
@@ -126,11 +160,9 @@ class RecommendationProfileAccessIntegrationTest {
     }
 
     @Test
-    void 교체된_이전_배치의_추천_상대는_조회_권한이_없다() {
-        jdbcTemplate.update("update recommendation_batches set deleted_at = ? where id = ?",
-            LocalDateTime.now(), batch.getId());
-        entityManager.persist(new RecommendationBatch(requester.getId(), LocalDateTime.now()));
-        entityManager.flush();
+    void READY_배치의_추천_상대는_조회_권한이_없다() {
+        jdbcTemplate.update("update recommendation_batches set status = 'READY' where id = ?",
+            batch.getId());
 
         assertThat(hasAccess()).isFalse();
     }

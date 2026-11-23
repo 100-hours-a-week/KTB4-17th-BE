@@ -6,6 +6,7 @@ import com.team.dating_backend.recommendation.dto.response.RecommendationItemPag
 import com.team.dating_backend.recommendation.dto.response.RecommendationItemResponse;
 import com.team.dating_backend.recommendation.dto.response.RecommendationItemsGetResponse;
 import com.team.dating_backend.recommendation.dto.response.RecommendationProfileImageResponse;
+import com.team.dating_backend.recommendation.enums.RecommendationBatchStatus;
 import com.team.dating_backend.recommendation.enums.RecommendationErrorCode;
 import com.team.dating_backend.recommendation.exception.RecommendationBusinessException;
 import com.team.dating_backend.recommendation.repository.RecommendationBatchRepository;
@@ -41,7 +42,7 @@ public class RecommendationItemGetService {
     @Transactional(readOnly = true)
     public RecommendationItemsGetResponse getRecommendationItems(
         Long requesterUserId, Long batchId, Long cursor) {
-        validateCursor(cursor);
+        Integer rankingCursor = rankingCursor(cursor);
         User requester = userRepository.findById(requesterUserId)
             .orElseThrow(() -> new RecommendationBusinessException(
                 RecommendationErrorCode.REQUESTER_NOT_ACTIVE));
@@ -50,12 +51,12 @@ public class RecommendationItemGetService {
         }
         recommendationBatchRepository.findById(batchId)
             .filter(batch -> batch.getUserId().equals(requesterUserId)
-                && batch.getDeletedAt() == null)
+                && batch.getStatus() == RecommendationBatchStatus.ACTIVE)
             .orElseThrow(() -> new RecommendationBusinessException(
                 RecommendationErrorCode.RESOURCE_NOT_AVAILABLE));
 
         List<RecommendationItemCandidateRow> rows = recommendationItemRepository.findEligibleItems(
-            batchId, requesterUserId, cursor,
+            batchId, requesterUserId, rankingCursor,
             PageRequest.of(0, ITEMS_PER_REQUEST + 1));
         boolean hasNext = rows.size() > ITEMS_PER_REQUEST;
         List<RecommendationItemCandidateRow> responseRows = rows.stream()
@@ -73,15 +74,21 @@ public class RecommendationItemGetService {
                 today,
                 profileImagesByUserId.getOrDefault(row.userId(), List.of())))
             .toList();
-        Long nextCursor = hasNext ? items.getLast().itemId() : null;
+        Long nextCursor = hasNext
+            ? responseRows.getLast().rankingOrder().longValue()
+            : null;
         return new RecommendationItemsGetResponse(
             items, new RecommendationItemPageInfo(nextCursor, hasNext, batchId));
     }
 
-    private void validateCursor(Long cursor) {
-        if (cursor != null && cursor <= 0) {
+    private Integer rankingCursor(Long cursor) {
+        if (cursor == null) {
+            return null;
+        }
+        if (cursor <= 0 || cursor > Integer.MAX_VALUE) {
             throw new RequestValidationException();
         }
+        return cursor.intValue();
     }
 
     private RecommendationItemResponse toItemResponse(

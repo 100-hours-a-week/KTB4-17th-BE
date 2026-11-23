@@ -7,6 +7,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
 import com.team.dating_backend.recommendation.entity.RecommendationBatch;
+import com.team.dating_backend.recommendation.enums.RecommendationBatchStatus;
 import com.team.dating_backend.recommendation.enums.RecommendationErrorCode;
 import com.team.dating_backend.recommendation.exception.RecommendationBusinessException;
 import com.team.dating_backend.recommendation.repository.RecommendationBatchRepository;
@@ -36,25 +37,29 @@ class RecommendationBatchGetServiceTest {
         RecommendationBatch batch = mock(RecommendationBatch.class);
         given(batch.getId()).willReturn(23L);
         given(userRepository.findById(5L)).willReturn(Optional.of(requester));
-        given(recommendationBatchRepository.findByUserIdAndDeletedAtIsNull(5L))
+        given(recommendationBatchRepository.findByUserIdAndStatus(
+            5L, RecommendationBatchStatus.ACTIVE))
             .willReturn(Optional.of(batch));
 
         assertThat(service.getActiveRecommendationBatch(5L).batchId()).isEqualTo(23L);
 
         verify(userRepository).findById(5L);
-        verify(recommendationBatchRepository).findByUserIdAndDeletedAtIsNull(5L);
+        verify(recommendationBatchRepository).findByUserIdAndStatus(
+            5L, RecommendationBatchStatus.ACTIVE);
     }
 
     @Test
     void 활성_배치가_없으면_배치_ID로_null을_반환한다() {
         User requester = user(UserStatus.ACTIVE);
         given(userRepository.findById(5L)).willReturn(Optional.of(requester));
-        given(recommendationBatchRepository.findByUserIdAndDeletedAtIsNull(5L))
+        given(recommendationBatchRepository.findByUserIdAndStatus(
+            5L, RecommendationBatchStatus.ACTIVE))
             .willReturn(Optional.empty());
 
         assertThat(service.getActiveRecommendationBatch(5L).batchId()).isNull();
 
-        verify(recommendationBatchRepository).findByUserIdAndDeletedAtIsNull(5L);
+        verify(recommendationBatchRepository).findByUserIdAndStatus(
+            5L, RecommendationBatchStatus.ACTIVE);
     }
 
     @Test

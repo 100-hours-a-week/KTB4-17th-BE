@@ -2,6 +2,7 @@ package com.team.dating_backend.recommendation.service;
 
 import com.team.dating_backend.recommendation.dto.response.RecommendationBatchGetResponse;
 import com.team.dating_backend.recommendation.entity.RecommendationBatch;
+import com.team.dating_backend.recommendation.enums.RecommendationBatchStatus;
 import com.team.dating_backend.recommendation.enums.RecommendationErrorCode;
 import com.team.dating_backend.recommendation.exception.RecommendationBusinessException;
 import com.team.dating_backend.recommendation.repository.RecommendationBatchRepository;
@@ -30,7 +31,7 @@ public class RecommendationBatchGetService {
         }
 
         Long batchId = recommendationBatchRepository
-            .findByUserIdAndDeletedAtIsNull(requesterUserId)
+            .findByUserIdAndStatus(requesterUserId, RecommendationBatchStatus.ACTIVE)
             .map(RecommendationBatch::getId)
             .orElse(null);
         return new RecommendationBatchGetResponse(batchId);
