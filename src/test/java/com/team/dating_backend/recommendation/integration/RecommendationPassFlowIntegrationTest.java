@@ -28,7 +28,6 @@ import com.team.dating_backend.recommendation.repository.RecommendationBatchRepo
 import com.team.dating_backend.recommendation.repository.RecommendationCycleRepository;
 import com.team.dating_backend.recommendation.repository.RecommendationItemRepository;
 import com.team.dating_backend.recommendation.service.RecommendationBatchCreateService;
-import com.team.dating_backend.recommendation.service.RecommendationBatchGetService;
 import com.team.dating_backend.recommendation.service.RecommendationCycleSelectionService;
 import com.team.dating_backend.recommendation.service.RecommendationItemGetService;
 import com.team.dating_backend.recommendation.service.RecommendationPassSaveService;
@@ -557,7 +556,6 @@ class RecommendationPassFlowIntegrationTest {
             RecommendationBatchController.class,
             RecommendationBatchCreateService.class,
             RecommendationCycleSelectionService.class,
-            RecommendationBatchGetService.class,
             RecommendationItemGetService.class,
             LikeSendService.class,
             NotificationRequestTestConfiguration.class,

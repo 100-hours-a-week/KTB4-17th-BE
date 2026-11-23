@@ -2,11 +2,9 @@ package com.team.dating_backend.recommendation.controller;
 
 import com.team.dating_backend.common.dto.response.SuccessResponse;
 import com.team.dating_backend.recommendation.dto.response.RecommendationBatchCreateResponse;
-import com.team.dating_backend.recommendation.dto.response.RecommendationBatchGetResponse;
 import com.team.dating_backend.recommendation.dto.response.RecommendationBatchTransitionResponse;
 import com.team.dating_backend.recommendation.dto.response.RecommendationItemsGetResponse;
 import com.team.dating_backend.recommendation.service.RecommendationBatchCreateService;
-import com.team.dating_backend.recommendation.service.RecommendationBatchGetService;
 import com.team.dating_backend.recommendation.service.RecommendationBatchTransitionService;
 import com.team.dating_backend.recommendation.service.RecommendationItemGetService;
 import com.team.dating_backend.security.ServiceAuthenticationPrincipal;
@@ -28,20 +26,19 @@ import org.springframework.web.bind.annotation.RestController;
 public class RecommendationBatchController {
 
     private final RecommendationBatchCreateService recommendationBatchCreateService;
-    private final RecommendationBatchGetService recommendationBatchGetService;
     private final RecommendationBatchTransitionService recommendationBatchTransitionService;
     private final RecommendationItemGetService recommendationItemGetService;
 
-    @PostMapping
-    public ResponseEntity<SuccessResponse<RecommendationBatchCreateResponse>> createRecommendationBatch(
+    @PostMapping("/active")
+    public ResponseEntity<SuccessResponse<RecommendationBatchCreateResponse>> prepareActiveBatch(
         @AuthenticationPrincipal ServiceAuthenticationPrincipal principal) {
         Optional<RecommendationBatchCreateResponse> response = recommendationBatchCreateService
             .createRecommendationBatch(principal.userId());
         if (response.isEmpty()) {
             return ResponseEntity.noContent().build();
         }
-        return ResponseEntity.status(HttpStatus.CREATED)
-            .body(SuccessResponse.of("recommendation_batch_create_success", response.get()));
+        return ResponseEntity.ok(SuccessResponse.of(
+            "recommendation_active_batch_prepare_success", response.get()));
     }
 
     @PostMapping("/ready")
@@ -68,14 +65,6 @@ public class RecommendationBatchController {
         }
         return ResponseEntity.ok(SuccessResponse.of(
             "recommendation_batch_transition_success", response.get()));
-    }
-
-    @GetMapping("/active")
-    public ResponseEntity<SuccessResponse<RecommendationBatchGetResponse>> getActiveRecommendationBatch(
-        @AuthenticationPrincipal ServiceAuthenticationPrincipal principal) {
-        RecommendationBatchGetResponse response = recommendationBatchGetService
-            .getActiveRecommendationBatch(principal.userId());
-        return ResponseEntity.ok(SuccessResponse.of("recommendation_batch_get_success", response));
     }
 
     @GetMapping("/{batchId}/items")
