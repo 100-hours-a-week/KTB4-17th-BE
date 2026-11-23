@@ -18,6 +18,7 @@ import com.team.dating_backend.recommendation.enums.RecommendationGenerationType
 import com.team.dating_backend.recommendation.exception.RecommendationBusinessException;
 import com.team.dating_backend.recommendation.repository.RecommendationBatchRepository;
 import com.team.dating_backend.recommendation.repository.RecommendationCandidatePosition;
+import com.team.dating_backend.recommendation.repository.RecommendationCycleRepository;
 import com.team.dating_backend.recommendation.repository.RecommendationItemRepository;
 import com.team.dating_backend.user.entity.User;
 import com.team.dating_backend.user.enums.UserStatus;
@@ -36,6 +37,7 @@ class RecommendationBatchCreateServiceTest {
     private RecommendationCycleSelectionService cycleSelectionService;
     private RecommendationBatchRepository recommendationBatchRepository;
     private RecommendationItemRepository recommendationItemRepository;
+    private RecommendationCycleRepository recommendationCycleRepository;
     private RecommendationBatchCreateService service;
 
     @BeforeEach
@@ -44,11 +46,13 @@ class RecommendationBatchCreateServiceTest {
         cycleSelectionService = mock(RecommendationCycleSelectionService.class);
         recommendationBatchRepository = mock(RecommendationBatchRepository.class);
         recommendationItemRepository = mock(RecommendationItemRepository.class);
+        recommendationCycleRepository = mock(RecommendationCycleRepository.class);
         service = new RecommendationBatchCreateService(
             userRepository,
             cycleSelectionService,
             recommendationBatchRepository,
-            recommendationItemRepository);
+            recommendationItemRepository,
+            recommendationCycleRepository);
         given(recommendationBatchRepository.save(any(RecommendationBatch.class))).willAnswer(
             invocation -> {
                 RecommendationBatch batch = invocation.getArgument(0);

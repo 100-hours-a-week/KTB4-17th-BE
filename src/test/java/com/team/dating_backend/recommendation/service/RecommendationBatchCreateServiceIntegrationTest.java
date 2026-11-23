@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 
 import com.team.dating_backend.profile.entity.Profile;
+import com.team.dating_backend.recommendation.dto.request.RecommendationPreferenceSaveRequest;
 import com.team.dating_backend.recommendation.entity.RecommendationBatch;
 import com.team.dating_backend.recommendation.entity.RecommendationCycle;
 import com.team.dating_backend.recommendation.entity.RecommendationItem;
@@ -51,7 +52,8 @@ import jakarta.persistence.EntityManager;
     {
         RecommendationBatchCreateService.class,
         RecommendationBatchTransitionService.class,
-        RecommendationCycleSelectionService.class
+        RecommendationCycleSelectionService.class,
+        RecommendationPreferenceService.class
     }
 )
 @Testcontainers(disabledWithoutDocker = true)
@@ -69,6 +71,9 @@ class RecommendationBatchCreateServiceIntegrationTest {
 
     @Autowired
     private RecommendationBatchTransitionService transitionService;
+
+    @Autowired
+    private RecommendationPreferenceService preferenceService;
 
     @Autowired
     private RecommendationBatchRepository batchRepository;
@@ -93,6 +98,7 @@ class RecommendationBatchCreateServiceIntegrationTest {
         jdbc.update("DELETE FROM recommendation_items");
         jdbc.update("DELETE FROM recommendation_batches");
         jdbc.update("DELETE FROM recommendation_cycles");
+        jdbc.update("DELETE FROM recommendation_preferences");
         jdbc.update("DELETE FROM profiles");
         jdbc.update("DELETE FROM users");
     }
@@ -185,6 +191,71 @@ class RecommendationBatchCreateServiceIntegrationTest {
         assertThat(cycle.getCursorUserId()).isEqualTo(fixture.candidateUserIds().get(299));
         assertThat(cycle.isWrapped()).isFalse();
         assertThat(cycle.getStatus()).isEqualTo(RecommendationCycleStatus.ACTIVE);
+    }
+
+    @Test
+    void 선호_조건이_변경되면_기존_ACTIVE와_READY를_삭제하고_새_ACTIVE를_생성한다() {
+        Fixture fixture = candidates(305);
+        Long excludedCandidateId = fixture.candidateUserIds().getFirst();
+        jdbc.update("UPDATE profiles SET height = 180 WHERE user_id = ?", excludedCandidateId);
+        Long previousActiveBatchId = service.createRecommendationBatch(fixture.requesterUserId())
+            .orElseThrow()
+            .batchId();
+        Long previousReadyBatchId = service.createReadyBatch(fixture.requesterUserId())
+            .orElseThrow()
+            .batchId();
+
+        preferenceService.savePreferences(fixture.requesterUserId(), preferenceWithMaxHeight(170));
+        Long recreatedBatchId = batchRepository.findByUserIdAndStatus(
+            fixture.requesterUserId(), RecommendationBatchStatus.ACTIVE).orElseThrow().getId();
+
+        assertThat(recreatedBatchId)
+            .isNotEqualTo(previousActiveBatchId)
+            .isNotEqualTo(previousReadyBatchId);
+        assertThat(batchRepository.findById(previousActiveBatchId)).isEmpty();
+        assertThat(batchRepository.findById(previousReadyBatchId)).isEmpty();
+        assertThat(batchRepository.findByUserIdAndStatus(
+            fixture.requesterUserId(), RecommendationBatchStatus.READY)).isEmpty();
+        assertThat(itemRepository.findAllByRecommendationBatchId(recreatedBatchId))
+            .hasSize(300)
+            .extracting(RecommendationItem::getCandidateUserId)
+            .doesNotContain(excludedCandidateId);
+        assertThat(cycleRepository.findById(fixture.cycleId())).isEmpty();
+        assertThat(batchRepository.count()).isOne();
+        assertThat(cycleRepository.count()).isOne();
+    }
+
+    @Test
+    void 선호_조건에_맞는_새_배치_저장에_실패하면_기존_배치와_사이클을_유지한다() {
+        Fixture fixture = candidates(305);
+        Long activeBatchId = service.createRecommendationBatch(fixture.requesterUserId())
+            .orElseThrow()
+            .batchId();
+        Long readyBatchId = service.createReadyBatch(fixture.requesterUserId())
+            .orElseThrow()
+            .batchId();
+        doThrow(new IllegalStateException()).when(itemRepository).saveAll(any());
+
+        assertThatThrownBy(() -> preferenceService.savePreferences(
+            fixture.requesterUserId(), preferenceWithMaxHeight(170)))
+            .isInstanceOf(IllegalStateException.class);
+
+        assertThat(batchRepository.findByUserIdAndStatus(
+            fixture.requesterUserId(), RecommendationBatchStatus.ACTIVE))
+            .get()
+            .extracting(RecommendationBatch::getId)
+            .isEqualTo(activeBatchId);
+        assertThat(batchRepository.findByUserIdAndStatus(
+            fixture.requesterUserId(), RecommendationBatchStatus.READY))
+            .get()
+            .extracting(RecommendationBatch::getId)
+            .isEqualTo(readyBatchId);
+        assertThat(itemRepository.count()).isEqualTo(305);
+        assertThat(cycleRepository.findById(fixture.cycleId())).isPresent();
+        assertThat(cycleRepository.count()).isOne();
+        assertThat(jdbc.queryForObject(
+            "SELECT count(*) FROM recommendation_preferences WHERE user_id = ?",
+            Long.class, fixture.requesterUserId())).isZero();
     }
 
     @Test
@@ -341,6 +412,11 @@ class RecommendationBatchCreateServiceIntegrationTest {
         ReflectionTestUtils.setField(user, "recommendationRandomKey", randomKey);
         entityManager.persist(user);
         return user;
+    }
+
+    private RecommendationPreferenceSaveRequest preferenceWithMaxHeight(int maxHeight) {
+        return new RecommendationPreferenceSaveRequest(
+            null, null, null, maxHeight, List.of(), List.of(), List.of());
     }
 
     private record Fixture(

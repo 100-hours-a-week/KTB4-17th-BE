@@ -31,7 +31,13 @@ import org.testcontainers.mysql.MySQLContainer;
         "spring.jpa.hibernate.ddl-auto=validate"
     }
 )
-@Import({RecommendationPreferenceService.class, RecommendationBatchCreateService.class})
+@Import(
+    {
+        RecommendationPreferenceService.class,
+        RecommendationBatchCreateService.class,
+        RecommendationCycleSelectionService.class
+    }
+)
 @Testcontainers
 class RecommendationPreferenceServiceIntegrationTest {
 

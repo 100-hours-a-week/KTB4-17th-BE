@@ -83,7 +83,7 @@ public class RecommendationPreferenceService {
             return;
         }
 
-        recommendationBatchCreateService.refreshRecommendationBatch(userId);
+        recommendationBatchCreateService.recreateRecommendationBatch(userId);
     }
 
     private void validateActiveUser(User user) {

@@ -9,4 +9,6 @@ public interface RecommendationCycleRepository extends JpaRepository<Recommendat
 
     Optional<RecommendationCycle> findByUserIdAndStatus(
         Long userId, RecommendationCycleStatus status);
+
+    void deleteAllByUserId(Long userId);
 }

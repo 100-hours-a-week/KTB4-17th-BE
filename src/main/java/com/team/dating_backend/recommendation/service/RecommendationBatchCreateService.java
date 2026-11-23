@@ -8,6 +8,7 @@ import com.team.dating_backend.recommendation.enums.RecommendationErrorCode;
 import com.team.dating_backend.recommendation.exception.RecommendationBusinessException;
 import com.team.dating_backend.recommendation.repository.RecommendationBatchRepository;
 import com.team.dating_backend.recommendation.repository.RecommendationCandidatePosition;
+import com.team.dating_backend.recommendation.repository.RecommendationCycleRepository;
 import com.team.dating_backend.recommendation.repository.RecommendationItemRepository;
 import com.team.dating_backend.user.entity.User;
 import com.team.dating_backend.user.enums.UserStatus;
@@ -31,6 +32,7 @@ public class RecommendationBatchCreateService {
     private final RecommendationCycleSelectionService cycleSelectionService;
     private final RecommendationBatchRepository recommendationBatchRepository;
     private final RecommendationItemRepository recommendationItemRepository;
+    private final RecommendationCycleRepository recommendationCycleRepository;
 
     @Transactional
     public Optional<RecommendationBatchCreateResponse> createRecommendationBatch(
@@ -117,6 +119,22 @@ public class RecommendationBatchCreateService {
     public Optional<RecommendationBatchCreateResponse> refreshRecommendationBatch(
         Long requesterUserId) {
         return createRecommendationBatch(requesterUserId);
+    }
+
+    @Transactional
+    public Optional<RecommendationBatchCreateResponse> recreateRecommendationBatch(
+        Long requesterUserId) {
+        activeRequesterForUpdate(requesterUserId);
+        List<RecommendationBatch> batches = recommendationBatchRepository
+            .findAllByUserId(requesterUserId);
+        for (RecommendationBatch batch : batches) {
+            recommendationItemRepository.deleteAllByBatchId(batch.getId());
+        }
+        recommendationBatchRepository.deleteAll(batches);
+        recommendationBatchRepository.flush();
+        recommendationCycleRepository.deleteAllByUserId(requesterUserId);
+        recommendationCycleRepository.flush();
+        return createActiveBatch(requesterUserId, false).map(this::response);
     }
 
     private User activeRequesterForUpdate(Long requesterUserId) {
