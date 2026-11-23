@@ -77,8 +77,13 @@ public class RecommendationItemGetService {
         Long nextCursor = hasNext
             ? responseRows.getLast().rankingOrder().longValue()
             : null;
+        int remainingCount = hasNext
+            ? Math.toIntExact(recommendationItemRepository.countEligibleItemsAfterRankingOrder(
+                batchId, requesterUserId, responseRows.getLast().rankingOrder()))
+            : 0;
         return new RecommendationItemsGetResponse(
-            items, new RecommendationItemPageInfo(nextCursor, hasNext, batchId));
+            items, new RecommendationItemPageInfo(
+                nextCursor, hasNext, batchId, remainingCount));
     }
 
     private Integer rankingCursor(Long cursor) {

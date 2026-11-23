@@ -174,7 +174,7 @@ class RecommendationBatchControllerTest {
         given(recommendationItemGetService.getRecommendationItems(5L, 42L, 100L))
             .willReturn(new RecommendationItemsGetResponse(
                 List.of(new RecommendationItemResponse(101L, candidate)),
-                new RecommendationItemPageInfo(101L, true, 42L)));
+                new RecommendationItemPageInfo(101L, true, 42L, 60)));
 
         mockMvc.perform(get("/api/v1/recommendation-batches/42/items")
             .param("cursor", "100"))
@@ -202,7 +202,8 @@ class RecommendationBatchControllerTest {
             .andExpect(jsonPath("$.data.items[0].capabilities").doesNotExist())
             .andExpect(jsonPath("$.data.pageInfo.nextCursor").value(101))
             .andExpect(jsonPath("$.data.pageInfo.hasNext").value(true))
-            .andExpect(jsonPath("$.data.pageInfo.batchId").value(42));
+            .andExpect(jsonPath("$.data.pageInfo.batchId").value(42))
+            .andExpect(jsonPath("$.data.pageInfo.remainingCount").value(60));
     }
 
     @Test

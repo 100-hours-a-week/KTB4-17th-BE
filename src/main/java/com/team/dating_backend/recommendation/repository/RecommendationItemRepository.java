@@ -54,4 +54,20 @@ public interface RecommendationItemRepository extends JpaRepository<Recommendati
         @Param("requesterUserId") Long requesterUserId,
         @Param("cursorRankingOrder") Integer cursorRankingOrder,
         Pageable pageable);
+
+    @Query("""
+        SELECT count(item)
+        FROM RecommendationItem item
+        JOIN RecommendationBatch batch ON batch.id = item.recommendationBatchId
+        JOIN User candidate ON candidate.id = item.candidateUserId
+        JOIN Profile profile ON profile.user = candidate AND profile.deletedAt IS NULL
+        WHERE batch.id = :batchId
+          AND batch.status = com.team.dating_backend.recommendation.enums.RecommendationBatchStatus.ACTIVE
+          AND item.rankingOrder > :rankingOrder
+          AND
+        """ + RecommendationEligibilityQuery.ELIGIBLE_CANDIDATE_PREDICATE)
+    long countEligibleItemsAfterRankingOrder(
+        @Param("batchId") Long batchId,
+        @Param("requesterUserId") Long requesterUserId,
+        @Param("rankingOrder") Integer rankingOrder);
 }
