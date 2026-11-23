@@ -1,0 +1,157 @@
+package com.team.dating_backend.recommendation.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
+
+import com.team.dating_backend.profile.entity.Profile;
+import com.team.dating_backend.recommendation.entity.RecommendationBatch;
+import com.team.dating_backend.recommendation.entity.RecommendationCycle;
+import com.team.dating_backend.recommendation.entity.RecommendationItem;
+import com.team.dating_backend.recommendation.enums.RecommendationBatchStatus;
+import com.team.dating_backend.recommendation.enums.RecommendationCycleStatus;
+import com.team.dating_backend.recommendation.repository.RecommendationBatchRepository;
+import com.team.dating_backend.recommendation.repository.RecommendationCycleRepository;
+import com.team.dating_backend.recommendation.repository.RecommendationItemRepository;
+import com.team.dating_backend.user.entity.User;
+import com.team.dating_backend.user.enums.Gender;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.mysql.MySQLContainer;
+import jakarta.persistence.EntityManager;
+
+@DataJpaTest(
+    properties = {
+        "spring.flyway.enabled=true",
+        "spring.jpa.hibernate.ddl-auto=validate"
+    }
+)
+@Import({RecommendationBatchCreateService.class, RecommendationCycleSelectionService.class})
+@Testcontainers(disabledWithoutDocker = true)
+@Transactional(propagation = Propagation.NOT_SUPPORTED)
+class RecommendationBatchCreateServiceIntegrationTest {
+
+    private static final LocalDateTime NOW = LocalDateTime.of(2026, 11, 23, 10, 0);
+
+    @Container
+    @ServiceConnection
+    static final MySQLContainer MYSQL = new MySQLContainer("mysql:8.4");
+
+    @Autowired
+    private RecommendationBatchCreateService service;
+
+    @Autowired
+    private RecommendationBatchRepository batchRepository;
+
+    @MockitoSpyBean
+    private RecommendationItemRepository itemRepository;
+
+    @Autowired
+    private RecommendationCycleRepository cycleRepository;
+
+    @Autowired
+    private EntityManager entityManager;
+
+    @Autowired
+    private TransactionTemplate transactions;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    @BeforeEach
+    void setUp() {
+        jdbc.update("DELETE FROM recommendation_items");
+        jdbc.update("DELETE FROM recommendation_batches");
+        jdbc.update("DELETE FROM recommendation_cycles");
+        jdbc.update("DELETE FROM profiles");
+        jdbc.update("DELETE FROM users");
+    }
+
+    @Test
+    void 적합한_후보가_300명을_초과해도_300명까지만_ACTIVE_배치에_저장한다() {
+        Fixture fixture = candidates(305);
+
+        service.createRecommendationBatch(fixture.requesterUserId()).orElseThrow();
+
+        RecommendationBatch batch = batchRepository.findByUserIdAndStatus(
+            fixture.requesterUserId(), RecommendationBatchStatus.ACTIVE).orElseThrow();
+        List<RecommendationItem> items = itemRepository
+            .findAllByRecommendationBatchId(batch.getId());
+        RecommendationCycle cycle = cycleRepository.findById(fixture.cycleId()).orElseThrow();
+        assertThat(items).hasSize(300);
+        assertThat(items).extracting(RecommendationItem::getCandidateUserId)
+            .containsExactlyInAnyOrderElementsOf(fixture.candidateUserIds().subList(0, 300));
+        assertThat(items).extracting(RecommendationItem::getRankingOrder)
+            .containsExactlyInAnyOrderElementsOf(
+                java.util.stream.IntStream.rangeClosed(1, 300).boxed().toList());
+        assertThat(cycle.getCursorRandomKey()).isEqualTo(300L);
+    }
+
+    @Test
+    void 아이템_저장에_실패하면_배치와_사이클_조회_위치를_함께_롤백한다() {
+        Fixture fixture = candidates(2);
+        doThrow(new IllegalStateException()).when(itemRepository).saveAll(any());
+
+        assertThatThrownBy(() -> service.createRecommendationBatch(fixture.requesterUserId()))
+            .isInstanceOf(IllegalStateException.class);
+
+        assertThat(batchRepository.count()).isZero();
+        assertThat(itemRepository.count()).isZero();
+        RecommendationCycle cycle = cycleRepository.findById(fixture.cycleId()).orElseThrow();
+        assertThat(cycle.getCursorRandomKey()).isZero();
+        assertThat(cycle.getCursorUserId()).isZero();
+        assertThat(cycle.isWrapped()).isFalse();
+        assertThat(cycle.getStatus()).isEqualTo(RecommendationCycleStatus.ACTIVE);
+        assertThat(cycle.getCompletedAt()).isNull();
+    }
+
+    private Fixture candidates(int count) {
+        return transactions.execute(status -> {
+            User requester = activeUser(Gender.MALE, 10_000L);
+            RecommendationCycle cycle = new RecommendationCycle(
+                requester.getId(), 0L, 0L, NOW);
+            entityManager.persist(cycle);
+            List<Long> candidateUserIds = new ArrayList<>(count);
+            for (int index = 1; index <= count; index++) {
+                User candidate = activeUser(Gender.FEMALE, index);
+                Profile profile = new Profile(candidate);
+                profile.updateProfile(null, "후보" + index, (short) 170,
+                    null, null, null, null, null, null, null);
+                entityManager.persist(profile);
+                candidateUserIds.add(candidate.getId());
+            }
+            entityManager.flush();
+            return new Fixture(requester.getId(), cycle.getId(), List.copyOf(candidateUserIds));
+        });
+    }
+
+    private User activeUser(Gender gender, long randomKey) {
+        User user = User.create("회원", LocalDate.of(1996, 1, 1), gender, NOW);
+        user.activate(NOW);
+        ReflectionTestUtils.setField(user, "recommendationRandomKey", randomKey);
+        entityManager.persist(user);
+        return user;
+    }
+
+    private record Fixture(
+        Long requesterUserId,
+        Long cycleId,
+        List<Long> candidateUserIds) {}
+}

@@ -187,16 +187,20 @@ class AiSimulationFlowIntegrationTest {
         jdbc.update("DELETE FROM user_blocks");
         jdbc.update("DELETE FROM recommendation_items");
         jdbc.update("DELETE FROM recommendation_batches");
+        jdbc.update("DELETE FROM recommendation_cycles");
         jdbc.update("DELETE FROM recommendation_passes");
         jdbc.update("DELETE FROM profiles");
         jdbc.update("DELETE FROM users");
         for (long id = 7; id <= 12; id++) {
-            jdbc.update("""
-                INSERT INTO users (id, birth_date, created_at, last_accessed_at, updated_at, name,
-                    face_verification_status, gender, persona_onboarding_status, status)
-                VALUES (?, '1995-01-01', NOW(6), NOW(6), NOW(6), '검증회원',
-                    'NOT_VERIFIED', 'MALE', 'CONFIRMED', 'ACTIVE')
-                """, id);
+            long recommendationRandomKey = id;
+            jdbc.update(
+                """
+                    INSERT INTO users (id, recommendation_random_key, birth_date, created_at, last_accessed_at, updated_at, name,
+                        face_verification_status, gender, persona_onboarding_status, status)
+                    VALUES (?, ?, '1995-01-01', NOW(6), NOW(6), NOW(6), '검증회원',
+                        'NOT_VERIFIED', 'MALE', 'CONFIRMED', 'ACTIVE')
+                    """,
+                id, recommendationRandomKey);
         }
         mvc = MockMvcBuilders
             .standaloneSetup(new AiSimulationController(service, query), new UserProfileController(profileService))

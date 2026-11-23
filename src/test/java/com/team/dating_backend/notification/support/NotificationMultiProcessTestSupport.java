@@ -95,12 +95,14 @@ public abstract class NotificationMultiProcessTestSupport {
     protected long user(UserStatus status) {
         var key = new GeneratedKeyHolder();
         jdbc.update(connection -> {
-            var statement = connection.prepareStatement("""
-                INSERT INTO users (birth_date, created_at, last_accessed_at, name, updated_at,
-                    face_verification_status, gender, persona_onboarding_status, status, withdrawn_at)
-                VALUES ('2000-01-01', UTC_TIMESTAMP(6), UTC_TIMESTAMP(6), '테스트', UTC_TIMESTAMP(6),
-                    'NOT_VERIFIED', 'MALE', 'CONFIRMED', ?, IF(? = 'WITHDRAWN', UTC_TIMESTAMP(6), NULL))
-                """, Statement.RETURN_GENERATED_KEYS);
+            var statement = connection.prepareStatement(
+                """
+                    INSERT INTO users (recommendation_random_key, birth_date, created_at, last_accessed_at, name, updated_at,
+                        face_verification_status, gender, persona_onboarding_status, status, withdrawn_at)
+                    VALUES (0, '2000-01-01', UTC_TIMESTAMP(6), UTC_TIMESTAMP(6), '테스트', UTC_TIMESTAMP(6),
+                        'NOT_VERIFIED', 'MALE', 'CONFIRMED', ?, IF(? = 'WITHDRAWN', UTC_TIMESTAMP(6), NULL))
+                    """,
+                Statement.RETURN_GENERATED_KEYS);
             statement.setString(1, status.name());
             statement.setString(2, status.name());
             return statement;

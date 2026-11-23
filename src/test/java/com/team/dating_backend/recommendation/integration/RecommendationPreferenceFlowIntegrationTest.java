@@ -21,6 +21,7 @@ import com.team.dating_backend.recommendation.repository.RecommendationPreferenc
 import com.team.dating_backend.user.repository.UserRepository;
 import com.team.dating_backend.recommendation.service.RecommendationPreferenceService;
 import com.team.dating_backend.recommendation.service.RecommendationBatchCreateService;
+import com.team.dating_backend.recommendation.service.RecommendationCycleSelectionService;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -150,6 +151,7 @@ class RecommendationPreferenceFlowIntegrationTest {
         given(userAuthenticationService.isAuthenticationAllowed(anyLong())).willReturn(true);
         jdbcTemplate.update("delete from recommendation_items");
         jdbcTemplate.update("delete from recommendation_batches");
+        jdbcTemplate.update("delete from recommendation_cycles");
         jdbcTemplate.update("delete from profiles");
         recommendationPreferenceRepository.deleteAllInBatch();
         userRepository.deleteAllInBatch();
@@ -274,8 +276,13 @@ class RecommendationPreferenceFlowIntegrationTest {
         }
 
         assertNoContent(putPreferences(token, replacement.toString()));
-        assertThat(activeBatchId()).isEqualTo(batchId);
-        assertThat(batchCount()).isEqualTo(1);
+        if (failureStage.equals("item_insert")) {
+            assertThat(activeBatchId()).isNotNull().isNotEqualTo(batchId);
+            assertThat(batchCount()).isEqualTo(1);
+        } else {
+            assertThat(activeBatchId()).isNull();
+            assertThat(batchCount()).isZero();
+        }
     }
 
     @Test
@@ -289,9 +296,9 @@ class RecommendationPreferenceFlowIntegrationTest {
         assertNoContent(putPreferences(token, replacement.toString()));
 
         assertPreferenceResponse(getPreferences(token), replacement.toString());
-        assertThat(activeBatchId()).isNotNull();
+        assertThat(activeBatchId()).isNull();
         assertThat(jdbcTemplate.queryForObject("select count(*) from recommendation_items", Long.class)).isZero();
-        assertThat(batchCount()).isEqualTo(1);
+        assertThat(batchCount()).isZero();
     }
 
     @Test
@@ -383,7 +390,7 @@ class RecommendationPreferenceFlowIntegrationTest {
         assertThat(batchCount()).isEqualTo(1L);
         assertThat(jdbcTemplate.queryForObject("""
             select count(*) from recommendation_batches
-            where user_id = ? and deleted_at is null
+            where user_id = ? and status = 'ACTIVE'
             """, Long.class, userId)).isEqualTo(1L);
     }
 
@@ -537,7 +544,7 @@ class RecommendationPreferenceFlowIntegrationTest {
     private Long activeBatchId() {
         return jdbcTemplate.queryForObject("""
             select max(id) from recommendation_batches
-            where user_id = ? and deleted_at is null
+            where user_id = ? and status = 'ACTIVE'
             """, Long.class, userId);
     }
 
@@ -549,7 +556,7 @@ class RecommendationPreferenceFlowIntegrationTest {
     private String activeBatchGenerationType() {
         return jdbcTemplate.queryForObject("""
             select generation_type from recommendation_batches
-            where user_id = ? and deleted_at is null
+            where user_id = ? and status = 'ACTIVE'
             """, String.class, userId);
     }
 
@@ -684,6 +691,7 @@ class RecommendationPreferenceFlowIntegrationTest {
             RecommendationPreferenceController.class,
             RecommendationPreferenceService.class,
             RecommendationBatchCreateService.class,
+            RecommendationCycleSelectionService.class,
             GlobalExceptionHandler.class,
             JwtService.class,
             ApiAuthenticationEntryPoint.class,

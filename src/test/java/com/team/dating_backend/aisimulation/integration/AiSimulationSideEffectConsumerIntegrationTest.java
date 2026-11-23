@@ -38,6 +38,7 @@ import com.team.dating_backend.notification.service.NotificationRequestOutboxSer
 import com.team.dating_backend.notification.service.NotificationRequestService;
 import com.team.dating_backend.recommendation.repository.RecommendationItemRepository;
 import com.team.dating_backend.recommendation.service.RecommendationBatchCreateService;
+import com.team.dating_backend.recommendation.service.RecommendationCycleSelectionService;
 import com.team.dating_backend.recommendation.service.SimulationRecommendationService;
 import com.team.dating_backend.user.entity.User;
 import com.team.dating_backend.user.enums.Gender;
@@ -119,6 +120,7 @@ import tools.jackson.databind.json.JsonMapper;
         AiSimulationNotificationService.class, AiSimulationRecommendationService.class,
         AiSimulationPersistenceService.class,
         SimulationRecommendationService.class, RecommendationBatchCreateService.class,
+        RecommendationCycleSelectionService.class,
         NotificationRequestService.class, NotificationRequestOutboxService.class,
         NotificationRequestOutboxCodec.class, NotificationCreateRequestedValidator.class,
         KafkaProducerConfiguration.class, AiSimulationKafkaConfiguration.class, AiSimulationRetryConfiguration.class,
@@ -187,8 +189,8 @@ class AiSimulationSideEffectConsumerIntegrationTest {
     @BeforeEach
     void setUp() {
         for (String table : List.of("notification_request_outbox", "recommendation_items", "recommendation_batches",
-            "recommendation_passes", "user_blocks", "chat_participants", "chat_rooms", "matches", "profiles",
-            "ai_simulation_reports", "ai_simulation_sessions", "users")) {
+            "recommendation_cycles", "recommendation_passes", "user_blocks", "chat_participants", "chat_rooms",
+            "matches", "profiles", "ai_simulation_reports", "ai_simulation_sessions", "users")) {
             jdbc.update("DELETE FROM " + table);
         }
         requester = user("요청자");
@@ -326,7 +328,7 @@ class AiSimulationSideEffectConsumerIntegrationTest {
         String table = task.equals("recommendation") ? "recommendation_items" : "notification_request_outbox";
         Long failedRecipient = task.equals("requester-notification") ? requester : target;
         String condition = task.equals("recommendation")
-            ? "simulation_requested = FALSE"
+            ? "is_simulation_requested = FALSE"
             : "recipient_user_id <> " + failedRecipient;
         jdbc.execute("ALTER TABLE " + table + " ADD CONSTRAINT test_reject_side_effect CHECK (" + condition + ")");
         Map<Long, String> healthyPayloads;

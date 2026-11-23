@@ -80,7 +80,7 @@ class RecommendationProfileAccessIntegrationTest {
         entityManager.persist(cycle);
         batch = new RecommendationBatch(
             requester.getId(), cycle.getId(), RecommendationGenerationType.DEFAULT,
-            RecommendationBatchStatus.ACTIVE, false, now, now);
+            RecommendationBatchStatus.ACTIVE, now, now);
         entityManager.persist(batch);
         entityManager.persist(new RecommendationItem(batch.getId(), candidate.getId(), 1));
         entityManager.flush();

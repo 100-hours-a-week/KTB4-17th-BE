@@ -651,9 +651,10 @@ class ChatMessageFlowIntegrationTest {
 
     private void insertUser(Long userId, String name, String nickname) {
         jdbcTemplate.update(
-            "insert into users (id, status, name, birth_date, gender, face_verification_status, "
-                + "last_accessed_at, created_at, updated_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            userId, "ACTIVE", name, LocalDate.of(1995, 1, 1), "MALE", "VERIFIED",
+            "insert into users (id, recommendation_random_key, status, name, birth_date, gender, "
+                + "face_verification_status, last_accessed_at, created_at, updated_at) "
+                + "values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            userId, userId, "ACTIVE", name, LocalDate.of(1995, 1, 1), "MALE", "VERIFIED",
             Timestamp.valueOf(BASE_TIME), Timestamp.valueOf(BASE_TIME),
             Timestamp.valueOf(BASE_TIME));
         jdbcTemplate.update(

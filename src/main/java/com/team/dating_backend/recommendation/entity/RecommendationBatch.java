@@ -67,7 +67,4 @@ public class RecommendationBatch {
         this.activatedAt = activatedAt;
     }
 
-    public void updateGenerationType(RecommendationGenerationType generationType) {
-        this.generationType = generationType;
-    }
 }
