@@ -37,7 +37,7 @@ public class RecommendationBatchCreateService {
     @Transactional
     public Optional<RecommendationBatchCreateResponse> createRecommendationBatch(
         Long requesterUserId) {
-        return createActiveBatch(requesterUserId, false).map(this::response);
+        return createActiveBatch(requesterUserId).map(this::response);
     }
 
     @Transactional
@@ -66,13 +66,7 @@ public class RecommendationBatchCreateService {
             requesterUserId, selection, RecommendationBatchStatus.READY)));
     }
 
-    @Transactional
-    public RecommendationBatch getOrCreateActiveBatchForSimulation(Long requesterUserId) {
-        return createActiveBatch(requesterUserId, true).orElseThrow();
-    }
-
-    private Optional<RecommendationBatch> createActiveBatch(
-        Long requesterUserId, boolean createWhenEmpty) {
+    private Optional<RecommendationBatch> createActiveBatch(Long requesterUserId) {
         activeRequesterForUpdate(requesterUserId);
         Optional<RecommendationBatch> existing = recommendationBatchRepository
             .findByUserIdAndStatus(requesterUserId, RecommendationBatchStatus.ACTIVE);
@@ -82,7 +76,7 @@ public class RecommendationBatchCreateService {
 
         RecommendationCycleSelection selection = cycleSelectionService
             .selectCandidates(requesterUserId, BATCH_SIZE);
-        if (selection.candidates().isEmpty() && !createWhenEmpty) {
+        if (selection.candidates().isEmpty()) {
             return Optional.empty();
         }
 
@@ -134,7 +128,7 @@ public class RecommendationBatchCreateService {
         recommendationBatchRepository.flush();
         recommendationCycleRepository.deleteAllByUserId(requesterUserId);
         recommendationCycleRepository.flush();
-        return createActiveBatch(requesterUserId, false).map(this::response);
+        return createActiveBatch(requesterUserId).map(this::response);
     }
 
     private User activeRequesterForUpdate(Long requesterUserId) {

@@ -36,9 +36,8 @@ import com.team.dating_backend.notification.repository.NotificationRequestOutbox
 import com.team.dating_backend.notification.service.NotificationCreateRequestedValidator;
 import com.team.dating_backend.notification.service.NotificationRequestOutboxService;
 import com.team.dating_backend.notification.service.NotificationRequestService;
-import com.team.dating_backend.recommendation.repository.RecommendationItemRepository;
-import com.team.dating_backend.recommendation.service.RecommendationBatchCreateService;
-import com.team.dating_backend.recommendation.service.RecommendationCycleSelectionService;
+import com.team.dating_backend.recommendation.enums.SimulationRecommendationStatus;
+import com.team.dating_backend.recommendation.repository.SimulationRecommendationRepository;
 import com.team.dating_backend.recommendation.service.SimulationRecommendationService;
 import com.team.dating_backend.user.entity.User;
 import com.team.dating_backend.user.enums.Gender;
@@ -119,8 +118,7 @@ import tools.jackson.databind.json.JsonMapper;
         AiSimulationCompletedNotificationConsumer.class, AiSimulationNotificationProcessor.class,
         AiSimulationNotificationService.class, AiSimulationRecommendationService.class,
         AiSimulationPersistenceService.class,
-        SimulationRecommendationService.class, RecommendationBatchCreateService.class,
-        RecommendationCycleSelectionService.class,
+        SimulationRecommendationService.class,
         NotificationRequestService.class, NotificationRequestOutboxService.class,
         NotificationRequestOutboxCodec.class, NotificationCreateRequestedValidator.class,
         KafkaProducerConfiguration.class, AiSimulationKafkaConfiguration.class, AiSimulationRetryConfiguration.class,
@@ -167,9 +165,7 @@ class AiSimulationSideEffectConsumerIntegrationTest {
     @Autowired
     private NotificationRequestOutboxCodec codec;
     @Autowired
-    private RecommendationItemRepository items;
-    @Autowired
-    private RecommendationBatchCreateService batches;
+    private SimulationRecommendationRepository recommendations;
     @Autowired
     private UserRepository users;
     @Autowired
@@ -188,9 +184,10 @@ class AiSimulationSideEffectConsumerIntegrationTest {
 
     @BeforeEach
     void setUp() {
-        for (String table : List.of("notification_request_outbox", "recommendation_items", "recommendation_batches",
-            "recommendation_cycles", "recommendation_passes", "user_blocks", "chat_participants", "chat_rooms",
-            "matches", "profiles", "ai_simulation_reports", "ai_simulation_sessions", "users")) {
+        for (String table : List.of("notification_request_outbox", "simulation_recommendations",
+            "recommendation_items", "recommendation_batches", "recommendation_cycles", "recommendation_passes",
+            "user_blocks", "chat_participants", "chat_rooms", "matches", "profiles", "ai_simulation_reports",
+            "ai_simulation_sessions", "users")) {
             jdbc.update("DELETE FROM " + table);
         }
         requester = user("요청자");
@@ -206,7 +203,7 @@ class AiSimulationSideEffectConsumerIntegrationTest {
     @Test
     void 네_업무가_각자_처리하고_같은_사건을_재발행해도_기록과_내용을_유지한다() throws Exception {
         publish(REQUESTED);
-        var originalItem = items.findAll().getFirst();
+        var originalRecommendation = recommendations.findAll().getFirst();
         var request = codec.decode(outboxes.findAll().getFirst().getPayload());
         assertThat(request.recipientUserId()).isEqualTo(target);
         assertThat(request.sourceEventId()).isEqualTo("AI_SIMULATION_REQUESTED:" + sessionId);
@@ -217,7 +214,6 @@ class AiSimulationSideEffectConsumerIntegrationTest {
         publish(COMPLETED);
         var originalPayloads = payloads();
         publish(COMPLETED);
-        batches.refreshRecommendationBatch(target);
 
         assertThat(payloads()).hasSize(3).isEqualTo(originalPayloads);
         assertThat(
@@ -227,11 +223,11 @@ class AiSimulationSideEffectConsumerIntegrationTest {
                 assertThat(requestBody.requestedAt()).isEqualTo(FINISHED_AT.toInstant(ZoneOffset.UTC));
                 assertThat(requestBody.targetId()).isEqualTo(sessionId);
             });
-        assertThat(items.findAll()).singleElement().satisfies(item -> {
-            assertThat(item.getId()).isEqualTo(originalItem.getId());
-            assertThat(item.getCandidateUserId()).isEqualTo(requester);
-            assertThat(item.getRankingOrder()).isEqualTo(originalItem.getRankingOrder());
-            assertThat(item.isSimulationRequested()).isTrue();
+        assertThat(recommendations.findAll()).singleElement().satisfies(recommendation -> {
+            assertThat(recommendation.getId()).isEqualTo(originalRecommendation.getId());
+            assertThat(recommendation.getOwnerUserId()).isEqualTo(target);
+            assertThat(recommendation.getCandidateUserId()).isEqualTo(requester);
+            assertThat(recommendation.getStatus()).isEqualTo(SimulationRecommendationStatus.PENDING);
         });
         assertThat(registry.getAllListenerContainers().stream()
             .filter(container -> container.getListenerId().endsWith("-dlt")))
@@ -243,7 +239,7 @@ class AiSimulationSideEffectConsumerIntegrationTest {
         complete();
         publish(REQUESTED);
         assertThat(outboxes.count()).isZero();
-        assertThat(items.count()).isEqualTo(1);
+        assertThat(recommendations.count()).isEqualTo(1);
         publish(COMPLETED);
         assertThat(outboxes.findAll()).hasSize(2)
             .allSatisfy(row -> assertThat(row.getSourceEventId()).startsWith("AI_SIMULATION_COMPLETED:"));
@@ -269,7 +265,7 @@ class AiSimulationSideEffectConsumerIntegrationTest {
         assertThat(results).containsExactly(AiSimulationNotificationResult.RECORDED,
             AiSimulationNotificationResult.ALREADY_RECORDED);
         assertThat(outboxes.count()).isEqualTo(1);
-        assertThat(items.count()).isEqualTo(1);
+        assertThat(recommendations.count()).isEqualTo(1);
     }
 
     @ParameterizedTest
@@ -297,7 +293,7 @@ class AiSimulationSideEffectConsumerIntegrationTest {
         }
         publish(REQUESTED);
         assertThat(outboxes.count()).isZero();
-        assertThat(items.count()).isZero();
+        assertThat(recommendations.count()).isZero();
         complete();
         publish(COMPLETED);
         assertThat(outboxes.findAll()).singleElement().satisfies(row -> {
@@ -325,10 +321,12 @@ class AiSimulationSideEffectConsumerIntegrationTest {
             complete();
         }
         String topic = requested ? REQUESTED : COMPLETED;
-        String table = task.equals("recommendation") ? "recommendation_items" : "notification_request_outbox";
+        String table = task.equals("recommendation")
+            ? "simulation_recommendations"
+            : "notification_request_outbox";
         Long failedRecipient = task.equals("requester-notification") ? requester : target;
         String condition = task.equals("recommendation")
-            ? "is_simulation_requested = FALSE"
+            ? "status <> 'PENDING'"
             : "recipient_user_id <> " + failedRecipient;
         jdbc.execute("ALTER TABLE " + table + " ADD CONSTRAINT test_reject_side_effect CHECK (" + condition + ")");
         Map<Long, String> healthyPayloads;
@@ -336,7 +334,7 @@ class AiSimulationSideEffectConsumerIntegrationTest {
             var sent = publish(topic);
             assertForwarded(task, "dlt", sent);
             assertThat(outboxes.count()).isEqualTo(task.equals("request-notification") ? 0 : 1);
-            assertThat(items.count()).isEqualTo(task.equals("request-notification") ? 1 : 0);
+            assertThat(recommendations.count()).isEqualTo(task.equals("request-notification") ? 1 : 0);
             healthyPayloads = payloads();
             assertThat(sessions.findById(sessionId).orElseThrow().getStatus().name())
                 .isEqualTo(requested ? "IN_PROGRESS" : "COMPLETED");
@@ -352,7 +350,7 @@ class AiSimulationSideEffectConsumerIntegrationTest {
         }
         publish(topic);
         assertThat(payloads()).containsAllEntriesOf(healthyPayloads).hasSize(requested ? 1 : 2);
-        assertThat(items.count()).isEqualTo(requested ? 1 : 0);
+        assertThat(recommendations.count()).isEqualTo(requested ? 1 : 0);
     }
 
     @ParameterizedTest

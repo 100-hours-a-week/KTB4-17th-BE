@@ -6,6 +6,7 @@ import com.team.dating_backend.profile.entity.Profile;
 import com.team.dating_backend.profile.enums.Drinking;
 import com.team.dating_backend.profile.enums.Religion;
 import com.team.dating_backend.profile.enums.Smoking;
+import com.team.dating_backend.recommendation.entity.SimulationRecommendation;
 import com.team.dating_backend.user.entity.User;
 import com.team.dating_backend.user.entity.UserBlock;
 import com.team.dating_backend.user.enums.Gender;
@@ -116,15 +117,47 @@ class RecommendationCandidateRandomQueryIntegrationTest {
                 new RecommendationCandidatePosition(startCandidate.getId(), 300L));
     }
 
+    @Test
+    void 새_배치_우선_편입을_기다리거나_현재_사이클에_이미_편입된_AI_후보는_일반_조회에서_제외한다() {
+        User requester = activeUser(Gender.MALE, 900L);
+        User pendingCandidate = activeCandidate(Gender.FEMALE, 100L);
+        User includedInCurrentCycle = activeCandidate(Gender.FEMALE, 200L);
+        User includedInPreviousCycle = activeCandidate(Gender.FEMALE, 300L);
+        entityManager.persist(new SimulationRecommendation(
+            requester.getId(), pendingCandidate.getId(), LocalDateTime.now()));
+        SimulationRecommendation current = new SimulationRecommendation(
+            requester.getId(), includedInCurrentCycle.getId(), LocalDateTime.now());
+        current.includeIn(10L);
+        entityManager.persist(current);
+        SimulationRecommendation previous = new SimulationRecommendation(
+            requester.getId(), includedInPreviousCycle.getId(), LocalDateTime.now());
+        previous.includeIn(9L);
+        entityManager.persist(previous);
+        entityManager.flush();
+
+        assertThat(positions(requester.getId(), 0L, 0L, 10L, 300))
+            .containsExactly(new RecommendationCandidatePosition(
+                includedInPreviousCycle.getId(), 300L));
+    }
+
     private List<RecommendationCandidatePosition> positions(
         Long requesterUserId, Long afterRandomKey, Long afterUserId, int limit) {
+        return positions(requesterUserId, afterRandomKey, afterUserId, 1L, limit);
+    }
+
+    private List<RecommendationCandidatePosition> positions(
+        Long requesterUserId,
+        Long afterRandomKey,
+        Long afterUserId,
+        Long recommendationCycleId,
+        int limit) {
         return repository.findEligibleCandidatePositionsAfterCursor(
             requesterUserId, List.of(Gender.FEMALE),
             null, null, (short) 160, null,
             true, List.of(Religion.values()),
             true, List.of(Drinking.values()),
             true, List.of(Smoking.values()),
-            afterRandomKey, afterUserId, limit);
+            afterRandomKey, afterUserId, recommendationCycleId, limit);
     }
 
     private List<RecommendationCandidatePosition> wrappedPositions(
@@ -140,7 +173,7 @@ class RecommendationCandidateRandomQueryIntegrationTest {
             true, List.of(Religion.values()),
             true, List.of(Drinking.values()),
             true, List.of(Smoking.values()),
-            afterRandomKey, afterUserId, throughRandomKey, throughUserId, limit);
+            afterRandomKey, afterUserId, throughRandomKey, throughUserId, 1L, limit);
     }
 
     private User activeCandidate(Gender gender, long randomKey) {

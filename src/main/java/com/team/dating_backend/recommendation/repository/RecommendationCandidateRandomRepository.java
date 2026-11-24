@@ -24,6 +24,7 @@ public interface RecommendationCandidateRandomRepository {
         List<Smoking> smoking,
         Long afterRandomKey,
         Long afterUserId,
+        Long recommendationCycleId,
         int limit);
 
     List<RecommendationCandidatePosition> findEligibleCandidatePositionsInWrappedRange(
@@ -43,5 +44,6 @@ public interface RecommendationCandidateRandomRepository {
         Long afterUserId,
         Long throughRandomKey,
         Long throughUserId,
+        Long recommendationCycleId,
         int limit);
 }

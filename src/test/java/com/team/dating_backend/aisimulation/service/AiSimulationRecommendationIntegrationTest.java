@@ -8,16 +8,20 @@ import com.team.dating_backend.aisimulation.entity.AiSimulationSession;
 import com.team.dating_backend.aisimulation.enums.AiSimulationErrorCode;
 import com.team.dating_backend.aisimulation.enums.AiSimulationSessionStatus;
 import com.team.dating_backend.aisimulation.exception.AiSimulationBusinessException;
-import com.team.dating_backend.aisimulation.kafka.AiSimulationRecommendationConsumer;
 import com.team.dating_backend.aisimulation.kafka.AiSimulationFailureClassifier;
+import com.team.dating_backend.aisimulation.kafka.AiSimulationRecommendationConsumer;
 import com.team.dating_backend.aisimulation.repository.AiSimulationSessionRepository;
+import com.team.dating_backend.recommendation.entity.RecommendationBatch;
+import com.team.dating_backend.recommendation.entity.RecommendationCycle;
 import com.team.dating_backend.recommendation.entity.RecommendationItem;
 import com.team.dating_backend.recommendation.enums.RecommendationBatchStatus;
+import com.team.dating_backend.recommendation.enums.RecommendationGenerationType;
 import com.team.dating_backend.recommendation.enums.SimulationRecommendationResult;
+import com.team.dating_backend.recommendation.enums.SimulationRecommendationStatus;
 import com.team.dating_backend.recommendation.repository.RecommendationBatchRepository;
+import com.team.dating_backend.recommendation.repository.RecommendationCycleRepository;
 import com.team.dating_backend.recommendation.repository.RecommendationItemRepository;
-import com.team.dating_backend.recommendation.service.RecommendationBatchCreateService;
-import com.team.dating_backend.recommendation.service.RecommendationCycleSelectionService;
+import com.team.dating_backend.recommendation.repository.SimulationRecommendationRepository;
 import com.team.dating_backend.recommendation.service.SimulationRecommendationService;
 import com.team.dating_backend.user.entity.User;
 import com.team.dating_backend.user.enums.Gender;
@@ -55,8 +59,7 @@ import org.testcontainers.mysql.MySQLContainer;
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 @Import(
     {AiSimulationRecommendationConsumer.class, AiSimulationRecommendationService.class,
-        SimulationRecommendationService.class, RecommendationBatchCreateService.class,
-        RecommendationCycleSelectionService.class, AiSimulationFailureClassifier.class}
+        SimulationRecommendationService.class, AiSimulationFailureClassifier.class}
 )
 @Testcontainers
 @Timeout(30)
@@ -73,9 +76,11 @@ class AiSimulationRecommendationIntegrationTest {
     @Autowired
     private AiSimulationRecommendationService service;
     @Autowired
-    private RecommendationBatchCreateService batchService;
+    private SimulationRecommendationRepository recommendations;
     @Autowired
     private RecommendationBatchRepository batches;
+    @Autowired
+    private RecommendationCycleRepository cycles;
     @Autowired
     private RecommendationItemRepository items;
     @Autowired
@@ -91,9 +96,9 @@ class AiSimulationRecommendationIntegrationTest {
 
     @BeforeEach
     void setUp() {
-        for (String table : List.of("recommendation_passes", "user_blocks", "likes", "matches",
-            "recommendation_items", "recommendation_batches", "recommendation_cycles", "profiles",
-            "ai_simulation_sessions", "users")) {
+        for (String table : List.of("simulation_recommendations", "recommendation_items",
+            "recommendation_batches", "recommendation_cycles", "recommendation_passes",
+            "user_blocks", "likes", "matches", "profiles", "ai_simulation_sessions", "users")) {
             jdbc.update("DELETE FROM " + table);
         }
         requester = user("요청자");
@@ -106,42 +111,65 @@ class AiSimulationRecommendationIntegrationTest {
     }
 
     @Test
-    void 요청_이벤트는_상대방의_목록에_요청자를_추가하고_재처리와_갱신에도_유지한다() {
+    void 요청_이벤트는_AI_후보를_PENDING으로_한번만_저장한다() {
         consume(sessionId);
-        var original = targetItems().getFirst();
+        assertThat(service.addRequester(sessionId))
+            .isEqualTo(SimulationRecommendationResult.ALREADY_APPLIED);
         consume(sessionId);
-        assertThat(service.addRequester(sessionId)).isEqualTo(SimulationRecommendationResult.ALREADY_APPLIED);
-        batchService.refreshRecommendationBatch(target);
 
-        assertThat(targetItems()).singleElement().satisfies(item -> {
-            assertThat(item.getId()).isEqualTo(original.getId());
-            assertThat(item.getCandidateUserId()).isEqualTo(requester);
-            assertThat(item.getRankingOrder()).isEqualTo(original.getRankingOrder());
-            assertThat(item.isSimulationRequested()).isTrue();
+        assertThat(recommendations.findAll()).singleElement().satisfies(recommendation -> {
+            assertThat(recommendation.getOwnerUserId()).isEqualTo(target);
+            assertThat(recommendation.getCandidateUserId()).isEqualTo(requester);
+            assertThat(recommendation.getStatus()).isEqualTo(SimulationRecommendationStatus.PENDING);
+            assertThat(recommendation.getRecommendationCycleId()).isNull();
         });
-        assertThat(batches.findByUserIdAndStatus(
-            requester, RecommendationBatchStatus.ACTIVE)).isEmpty();
+        assertThat(count("recommendation_batches")).isZero();
+        assertThat(count("recommendation_items")).isZero();
     }
 
     @Test
-    void 기존_일반_추천은_항목과_순위를_유지하면서_시뮬레이션_출처만_추가한다() {
-        jdbc.update("UPDATE users SET gender='FEMALE' WHERE id=?", requester);
-        long batchId = batchService.createRecommendationBatch(target).orElseThrow().batchId();
-        var original = items.findAllByRecommendationBatchId(batchId).getFirst();
+    void READY_배치가_있으면_AI_후보를_마지막_순위에_추가한다() {
+        Long existingCandidate = user("일반후보");
+        RecommendationBatch ready = readyBatch();
+        items.saveAndFlush(new RecommendationItem(ready.getId(), existingCandidate, 1));
 
-        assertThat(service.addRequester(sessionId)).isEqualTo(SimulationRecommendationResult.APPLIED);
         consume(sessionId);
-        batchService.refreshRecommendationBatch(target);
 
-        assertThat(targetItems()).singleElement().satisfies(item -> {
-            assertThat(item.getId()).isEqualTo(original.getId());
-            assertThat(item.getRankingOrder()).isEqualTo(original.getRankingOrder());
-            assertThat(item.isSimulationRequested()).isTrue();
+        assertThat(items.findAllByRecommendationBatchId(ready.getId()))
+            .hasSize(2)
+            .anySatisfy(item -> {
+                assertThat(item.getCandidateUserId()).isEqualTo(requester);
+                assertThat(item.getRankingOrder()).isEqualTo(2);
+                assertThat(item.isSimulationRequested()).isTrue();
+            });
+        assertThat(recommendations.findAll()).singleElement().satisfies(recommendation -> {
+            assertThat(recommendation.getStatus()).isEqualTo(SimulationRecommendationStatus.INCLUDED);
+            assertThat(recommendation.getRecommendationCycleId())
+                .isEqualTo(ready.getRecommendationCycleId());
         });
     }
 
     @Test
-    void 동시_재처리는_한_번만_반영하고_나머지는_이미_반영된_결과를_반환한다() throws Exception {
+    void READY_배치에_이미_있는_AI_후보는_순서를_유지하고_AI_요청_여부만_반영한다() {
+        Long existingCandidate = user("일반후보");
+        RecommendationBatch ready = readyBatch();
+        items.save(new RecommendationItem(ready.getId(), requester, 1));
+        items.saveAndFlush(new RecommendationItem(ready.getId(), existingCandidate, 2));
+
+        consume(sessionId);
+
+        List<RecommendationItem> stored = items.findAllByRecommendationBatchId(ready.getId());
+        assertThat(stored).hasSize(2);
+        assertThat(stored).filteredOn(item -> item.getCandidateUserId().equals(requester))
+            .singleElement()
+            .satisfies(item -> {
+                assertThat(item.getRankingOrder()).isEqualTo(1);
+                assertThat(item.isSimulationRequested()).isTrue();
+            });
+    }
+
+    @Test
+    void 같은_이벤트를_동시에_처리해도_AI_후보는_한번만_저장한다() throws Exception {
         var barrier = new CyclicBarrier(2);
         try (var executor = Executors.newFixedThreadPool(2)) {
             var first = executor.submit(() -> {
@@ -156,29 +184,7 @@ class AiSimulationRecommendationIntegrationTest {
                 .containsExactlyInAnyOrder(SimulationRecommendationResult.APPLIED,
                     SimulationRecommendationResult.ALREADY_APPLIED);
         }
-        assertThat(targetItems()).singleElement().satisfies(item -> assertThat(item.isSimulationRequested()).isTrue());
-        assertThat(batches.count()).isEqualTo(1);
-    }
-
-    @Test
-    void 추천_갱신과_요청_이벤트가_겹쳐도_시뮬레이션_추천을_유지한다() throws Exception {
-        batchService.createRecommendationBatch(target);
-        var barrier = new CyclicBarrier(2);
-        try (var executor = Executors.newFixedThreadPool(2)) {
-            var refresh = executor.submit(() -> {
-                barrier.await(5, TimeUnit.SECONDS);
-                return batchService.refreshRecommendationBatch(target);
-            });
-            var requested = executor.submit(() -> {
-                barrier.await(5, TimeUnit.SECONDS);
-                consume(sessionId);
-                return true;
-            });
-            refresh.get(15, TimeUnit.SECONDS);
-            requested.get(15, TimeUnit.SECONDS);
-        }
-        batchService.refreshRecommendationBatch(target);
-        assertThat(targetItems()).singleElement().satisfies(item -> assertThat(item.isSimulationRequested()).isTrue());
+        assertThat(recommendations.count()).isOne();
     }
 
     @ParameterizedTest
@@ -186,7 +192,7 @@ class AiSimulationRecommendationIntegrationTest {
         strings = {"pass", "block", "ownerWithdrawn", "candidateWithdrawn", "ownerInactive",
             "candidateInactive", "rejected", "pending", "matched", "missingProfile"}
     )
-    void 기존_추천_제외_정책에_해당하면_저장하지_않는다(String policy) {
+    void 추천_제외_조건에_해당하면_AI_후보로_저장하지_않는다(String policy) {
         switch (policy) {
             case "pass" -> jdbc.update("""
                 INSERT INTO recommendation_passes (passer_user_id, passed_user_id, created_at)
@@ -204,52 +210,53 @@ class AiSimulationRecommendationIntegrationTest {
                 INSERT INTO likes (sender_id, receiver_id, status, created_at) VALUES (?, ?, ?, NOW(6))
                 """, target, requester, policy.equals("rejected") ? "REJECTED" : "PENDING");
             case "matched" -> jdbc.update("""
-                INSERT INTO matches (sender_id, receiver_id, status, matched_at) VALUES (?, ?, 'ENDED', NOW(6))
+                INSERT INTO matches (sender_id, receiver_id, status, matched_at)
+                VALUES (?, ?, 'ENDED', NOW(6))
                 """, requester, target);
             case "missingProfile" -> jdbc.update("DELETE FROM profiles WHERE user_id=?", requester);
             default -> throw new IllegalArgumentException(policy);
         }
 
         consume(sessionId);
+
         assertThat(service.addRequester(sessionId)).isEqualTo(SimulationRecommendationResult.SKIPPED);
-        assertThat(batches.count()).isZero();
-        assertThat(items.count()).isZero();
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM recommendation_passes", Long.class))
-            .isEqualTo(policy.equals("pass") ? 1L : 0L);
+        assertThat(recommendations.count()).isZero();
     }
 
     @ParameterizedTest
     @EnumSource(AiSimulationSessionStatus.class)
-    void 생성_처리_상태와_관계없이_최초_요청의_추천을_처리한다(AiSimulationSessionStatus status) {
+    void 늦게_처리된_요청_이벤트도_현재_AI_시뮬레이션_상태와_관계없이_후보를_저장한다(
+        AiSimulationSessionStatus status) {
         jdbc.update("UPDATE ai_simulation_sessions SET status=? WHERE id=?", status.name(), sessionId);
 
         consume(sessionId);
 
-        assertThat(targetItems()).singleElement().satisfies(item -> assertThat(item.isSimulationRequested()).isTrue());
+        assertThat(recommendations.count()).isOne();
         assertThat(sessions.findById(sessionId).orElseThrow().getStatus()).isEqualTo(status);
     }
 
     @Test
-    void DB_저장_실패는_Consumer_밖으로_전달하고_추천_전체를_롤백한다() {
+    void AI_후보를_저장하지_못하면_Consumer_처리에_실패하고_트랜잭션을_롤백한다() {
         jdbc.execute("""
-            ALTER TABLE recommendation_items ADD CONSTRAINT test_reject_simulation_recommendation
-            CHECK (is_simulation_requested = FALSE)
+            ALTER TABLE simulation_recommendations
+            ADD CONSTRAINT test_reject_simulation_recommendation CHECK (status <> 'PENDING')
             """);
         try {
-            assertThatThrownBy(() -> consume(sessionId)).isInstanceOf(DataIntegrityViolationException.class);
-            assertThat(batches.count()).isZero();
-            assertThat(items.count()).isZero();
-            assertThat(sessions.findById(sessionId).orElseThrow().getStatus())
-                .isEqualTo(AiSimulationSessionStatus.IN_PROGRESS);
+            assertThatThrownBy(() -> consume(sessionId))
+                .isInstanceOf(DataIntegrityViolationException.class);
+            assertThat(recommendations.count()).isZero();
         } finally {
-            jdbc.execute("ALTER TABLE recommendation_items DROP CHECK test_reject_simulation_recommendation");
+            jdbc.execute("""
+                ALTER TABLE simulation_recommendations
+                DROP CHECK test_reject_simulation_recommendation
+                """);
         }
         consume(sessionId);
-        assertThat(targetItems()).hasSize(1);
+        assertThat(recommendations.count()).isOne();
     }
 
     @Test
-    void 세션이_없거나_상대방_ID가_없으면_에러코드를_전달한다() {
+    void AI_시뮬레이션_기록이_없거나_상대방이_지정되지_않으면_추천_오류를_전달한다() {
         assertThatThrownBy(() -> consume(Long.MAX_VALUE))
             .isInstanceOfSatisfying(AiSimulationBusinessException.class,
                 exception -> assertThat(exception.getErrorCode())
@@ -260,19 +267,25 @@ class AiSimulationRecommendationIntegrationTest {
             .isInstanceOfSatisfying(AiSimulationBusinessException.class,
                 exception -> assertThat(exception.getErrorCode())
                     .isEqualTo(AiSimulationErrorCode.SIMULATION_TARGET_USER_MISSING));
-        assertThat(batches.count()).isZero();
+        assertThat(recommendations.count()).isZero();
     }
 
-    private List<RecommendationItem> targetItems() {
-        var batch = batches.findByUserIdAndStatus(
-            target, RecommendationBatchStatus.ACTIVE).orElseThrow();
-        return items.findAllByRecommendationBatchId(batch.getId());
+    private long count(String table) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM " + table, Long.class);
     }
 
     private Long user(String name) {
-        var user = User.create(name, LocalDate.of(2000, 1, 1), Gender.MALE, CREATED_AT);
+        User user = User.create(name, LocalDate.of(2000, 1, 1), Gender.MALE, CREATED_AT);
         user.activate(CREATED_AT);
         return users.saveAndFlush(user).getId();
+    }
+
+    private RecommendationBatch readyBatch() {
+        RecommendationCycle cycle = cycles.saveAndFlush(new RecommendationCycle(
+            target, 100L, 0L, CREATED_AT));
+        return batches.saveAndFlush(new RecommendationBatch(
+            target, cycle.getId(), RecommendationGenerationType.DEFAULT,
+            RecommendationBatchStatus.READY, CREATED_AT, null));
     }
 
     private void consume(Long simulationId) {

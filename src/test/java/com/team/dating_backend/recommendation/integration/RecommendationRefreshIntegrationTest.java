@@ -8,7 +8,6 @@ import static org.mockito.BDDMockito.given;
 import com.team.dating_backend.profile.service.ProfileImageGetService;
 import com.team.dating_backend.recommendation.dto.request.RecommendationPreferenceSaveRequest;
 import com.team.dating_backend.recommendation.entity.RecommendationItem;
-import com.team.dating_backend.recommendation.enums.RecommendationBatchStatus;
 import com.team.dating_backend.recommendation.repository.RecommendationBatchRepository;
 import com.team.dating_backend.recommendation.repository.RecommendationItemRepository;
 import com.team.dating_backend.recommendation.repository.RecommendationPreferenceRepository;
@@ -16,7 +15,6 @@ import com.team.dating_backend.recommendation.service.RecommendationBatchCreateS
 import com.team.dating_backend.recommendation.service.RecommendationCycleSelectionService;
 import com.team.dating_backend.recommendation.service.RecommendationItemGetService;
 import com.team.dating_backend.recommendation.service.RecommendationPreferenceService;
-import com.team.dating_backend.recommendation.service.SimulationRecommendationService;
 import com.team.dating_backend.user.entity.User;
 import com.team.dating_backend.user.enums.Gender;
 import com.team.dating_backend.user.repository.UserRepository;
@@ -65,8 +63,6 @@ class RecommendationRefreshIntegrationTest {
     @Autowired
     private RecommendationBatchCreateService service;
     @Autowired
-    private SimulationRecommendationService simulationRecommendations;
-    @Autowired
     private RecommendationItemGetService queryService;
     @Autowired
     private RecommendationPreferenceService preferenceService;
@@ -91,6 +87,7 @@ class RecommendationRefreshIntegrationTest {
     void setUp() {
         jdbc.update("delete from recommendation_passes");
         jdbc.update("delete from user_blocks");
+        jdbc.update("delete from simulation_recommendations");
         items.deleteAllInBatch();
         batches.deleteAllInBatch();
         jdbc.update("delete from recommendation_cycles");
@@ -99,55 +96,6 @@ class RecommendationRefreshIntegrationTest {
         users.deleteAllInBatch();
         requesterId = activeUser(Gender.MALE);
         given(imageService.getProfileImagesByUserIds(anyCollection())).willReturn(Map.of());
-    }
-
-    @Test
-    void 시뮬레이션_요청자는_선호를_우회하고_갱신과_중복_요청에도_유지된다() {
-        Long candidate = activeUser(Gender.MALE);
-        jdbc.update(
-            "insert into profiles (user_id, nickname, created_at, updated_at) values (?, '요청자', now(6), now(6))",
-            candidate);
-        simulationRecommendations.add(requesterId, candidate);
-        long batchId = batches.findByUserIdAndStatus(
-            requesterId, RecommendationBatchStatus.ACTIVE).orElseThrow().getId();
-        simulationRecommendations.add(requesterId, candidate);
-        service.refreshRecommendationBatch(requesterId);
-
-        assertThat(items.findAllByRecommendationBatchId(batchId)).singleElement().satisfies(item -> {
-            assertThat(item.getCandidateUserId()).isEqualTo(candidate);
-            assertThat(item.isSimulationRequested()).isTrue();
-        });
-        assertThat(queryService.getRecommendationItems(requesterId, batchId, null).items())
-            .extracting(item -> item.candidate().userId()).containsExactly(candidate);
-        jdbc.update(
-            "insert into recommendation_passes (passer_user_id, passed_user_id, created_at) values (?, ?, now(6))",
-            requesterId, candidate);
-        assertThat(queryService.getRecommendationItems(requesterId, batchId, null).items()).isEmpty();
-    }
-
-    @Test
-    void 이미_패스한_요청자는_목록에_추가하지_않는다() {
-        Long candidate = candidate();
-        jdbc.update(
-            "insert into recommendation_passes (passer_user_id, passed_user_id, created_at) values (?, ?, now(6))",
-            requesterId, candidate);
-        simulationRecommendations.add(requesterId, candidate);
-        assertThat(batches.findByUserIdAndStatus(
-            requesterId, RecommendationBatchStatus.ACTIVE)).isEmpty();
-    }
-
-    @Test
-    void 기존_일반_추천에도_요청_근거를_추가하고_항목을_중복하지_않는다() {
-        Long candidate = candidate();
-        long batchId = create();
-        Long originalId = items.findAllByRecommendationBatchId(batchId).getFirst().getId();
-        simulationRecommendations.add(requesterId, candidate);
-        jdbc.update("update users set gender = 'MALE' where id = ?", candidate);
-        service.refreshRecommendationBatch(requesterId);
-        assertThat(items.findAllByRecommendationBatchId(batchId)).singleElement().satisfies(item -> {
-            assertThat(item.getId()).isEqualTo(originalId);
-            assertThat(item.isSimulationRequested()).isTrue();
-        });
     }
 
     @Test
@@ -312,7 +260,7 @@ class RecommendationRefreshIntegrationTest {
     @EntityScan("com.team.dating_backend")
     @EnableJpaRepositories("com.team.dating_backend")
     @Import(
-        {RecommendationBatchCreateService.class, SimulationRecommendationService.class,
+        {RecommendationBatchCreateService.class,
             RecommendationCycleSelectionService.class, RecommendationItemGetService.class,
             RecommendationPreferenceService.class}
     )

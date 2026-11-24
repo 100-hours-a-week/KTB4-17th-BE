@@ -87,6 +87,14 @@ public class RecommendationCandidateRandomRepositoryImpl
               WHERE recommendation_pass.passer_user_id = :requesterUserId
                 AND recommendation_pass.passed_user_id = candidate.id
           )
+          AND NOT EXISTS (
+              SELECT 1
+              FROM simulation_recommendations simulation_recommendation
+              WHERE simulation_recommendation.owner_user_id = :requesterUserId
+                AND simulation_recommendation.candidate_user_id = candidate.id
+                AND (simulation_recommendation.status = 'PENDING'
+                  OR simulation_recommendation.recommendation_cycle_id = :recommendationCycleId)
+          )
         ORDER BY candidate.recommendation_random_key ASC, candidate.id ASC
         """;
 
@@ -165,6 +173,14 @@ public class RecommendationCandidateRandomRepositoryImpl
               WHERE recommendation_pass.passer_user_id = :requesterUserId
                 AND recommendation_pass.passed_user_id = candidate.id
           )
+          AND NOT EXISTS (
+              SELECT 1
+              FROM simulation_recommendations simulation_recommendation
+              WHERE simulation_recommendation.owner_user_id = :requesterUserId
+                AND simulation_recommendation.candidate_user_id = candidate.id
+                AND (simulation_recommendation.status = 'PENDING'
+                  OR simulation_recommendation.recommendation_cycle_id = :recommendationCycleId)
+          )
         ORDER BY candidate.recommendation_random_key ASC, candidate.id ASC
         """;
 
@@ -190,6 +206,7 @@ public class RecommendationCandidateRandomRepositoryImpl
         List<Smoking> smoking,
         Long afterRandomKey,
         Long afterUserId,
+        Long recommendationCycleId,
         int limit) {
         if (limit <= 0) {
             throw new IllegalArgumentException();
@@ -203,6 +220,7 @@ public class RecommendationCandidateRandomRepositoryImpl
             smokingUnrestricted, smoking);
         query.setParameter("afterRandomKey", afterRandomKey);
         query.setParameter("afterUserId", afterUserId);
+        query.setParameter("recommendationCycleId", recommendationCycleId);
         return positions(query, limit);
     }
 
@@ -224,6 +242,7 @@ public class RecommendationCandidateRandomRepositoryImpl
         Long afterUserId,
         Long throughRandomKey,
         Long throughUserId,
+        Long recommendationCycleId,
         int limit) {
         if (limit <= 0) {
             throw new IllegalArgumentException();
@@ -239,6 +258,7 @@ public class RecommendationCandidateRandomRepositoryImpl
         query.setParameter("afterUserId", afterUserId);
         query.setParameter("throughRandomKey", throughRandomKey);
         query.setParameter("throughUserId", throughUserId);
+        query.setParameter("recommendationCycleId", recommendationCycleId);
         return positions(query, limit);
     }
 

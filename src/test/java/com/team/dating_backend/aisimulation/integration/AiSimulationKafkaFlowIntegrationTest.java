@@ -257,9 +257,9 @@ class AiSimulationKafkaFlowIntegrationTest {
     @BeforeEach
     void setUp() {
         for (String table : List.of("notification_request_outbox", "notifications", "ai_simulation_messages",
-            "ai_simulation_reports", "ai_simulation_sessions", "user_pair_locks", "recommendation_items",
-            "recommendation_batches", "recommendation_cycles", "recommendation_passes", "user_blocks", "profiles",
-            "users")) {
+            "ai_simulation_reports", "simulation_recommendations", "ai_simulation_sessions", "user_pair_locks",
+            "recommendation_items", "recommendation_batches", "recommendation_cycles", "recommendation_passes",
+            "user_blocks", "profiles", "users")) {
             jdbc.update("DELETE FROM " + table);
         }
         for (long id = 7; id <= 8; id++) {
@@ -423,7 +423,7 @@ class AiSimulationKafkaFlowIntegrationTest {
         assertThat(session(id).getStatus()).isEqualTo(AiSimulationSessionStatus.IN_PROGRESS);
         assertThat(request(8L, 7L).getResponse().getStatus()).isEqualTo(200);
         assertThat(count("notification_request_outbox")).isZero();
-        assertThat(count("recommendation_items")).isZero();
+        assertThat(count("simulation_recommendations")).isZero();
         verifyNoInteractions(ai);
 
         startConsumers();
@@ -491,7 +491,7 @@ class AiSimulationKafkaFlowIntegrationTest {
         assertThat(session(id).getFinishedAt()).isNull();
         assertThat(count("ai_simulation_reports")).isEqualTo(1);
         assertThat(count("notification_request_outbox")).isZero();
-        assertThat(count("recommendation_items")).isZero();
+        assertThat(count("simulation_recommendations")).isZero();
         assertThat(records(REQUESTED, id)).isEmpty();
         verify(template, times(1)).send(eq(REQUESTED), eq(id), any());
         verifyNoInteractions(ai);
@@ -545,7 +545,7 @@ class AiSimulationKafkaFlowIntegrationTest {
         assertThat(records(COMPLETED, id)).isEmpty();
         assertThat(count("ai_simulation_messages")).isZero();
         assertThat(outboxes.count()).isEqualTo(1);
-        assertThat(count("recommendation_items")).isEqualTo(1);
+        assertThat(count("simulation_recommendations")).isEqualTo(1);
         verify(ai, times(expectedCalls)).run(any());
         var before = snapshot();
         assertThat(request(8L, 7L).getResponse().getStatus()).isEqualTo(200);
@@ -613,7 +613,7 @@ class AiSimulationKafkaFlowIntegrationTest {
         awaitConsumed(routes().stream().filter(route -> route.task().equals("request-notification")
             || route.task().equals("recommendation")).toList());
         assertThat(outboxes.count()).isZero();
-        assertThat(count("recommendation_items")).isZero();
+        assertThat(count("simulation_recommendations")).isZero();
 
         releaseAi.countDown();
         await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> {
@@ -626,7 +626,7 @@ class AiSimulationKafkaFlowIntegrationTest {
         });
         awaitConsumed(routes());
         assertThat(count("ai_simulation_messages")).isEqualTo(20);
-        assertThat(count("recommendation_items")).isZero();
+        assertThat(count("simulation_recommendations")).isZero();
         verify(ai, times(1)).run(any());
     }
 
@@ -680,9 +680,8 @@ class AiSimulationKafkaFlowIntegrationTest {
                 assertThat(request.requestedAt()).isEqualTo(session.getCreatedAt().toInstant(ZoneOffset.UTC));
             });
             assertThat(jdbc.queryForObject("""
-                SELECT COUNT(*) FROM recommendation_items item JOIN recommendation_batches batch
-                    ON batch.id=item.recommendation_batch_id
-                WHERE batch.user_id=? AND item.candidate_user_id=? AND item.is_simulation_requested=true
+                SELECT COUNT(*) FROM simulation_recommendations
+                WHERE owner_user_id=? AND candidate_user_id=? AND status='PENDING'
                 """, Integer.class, session.getTargetUserId(), session.getUserId())).isEqualTo(1);
         });
     }
@@ -706,13 +705,14 @@ class AiSimulationKafkaFlowIntegrationTest {
                 requests.stream().filter(request -> request.type() == NotificationType.AI_SIMULATION_REPORT_COMPLETED)
                     .map(NotificationCreateRequested::recipientUserId))
                 .containsExactlyInAnyOrder(session.getUserId(), session.getTargetUserId());
-            assertThat(count("recommendation_items")).isEqualTo(1);
+            assertThat(count("simulation_recommendations")).isEqualTo(1);
         });
     }
 
     private Map<String, List<Map<String, Object>>> snapshot() {
         return List.of("ai_simulation_sessions", "ai_simulation_reports", "ai_simulation_messages",
-            "notification_request_outbox", "recommendation_items", "recommendation_batches").stream()
+            "notification_request_outbox", "simulation_recommendations", "recommendation_items",
+            "recommendation_batches").stream()
             .collect(Collectors.toMap(table -> table,
                 table -> jdbc.queryForList("SELECT * FROM " + table + " ORDER BY id")));
     }
