@@ -3,13 +3,17 @@ package com.team.dating_backend.recommendation.service;
 import com.team.dating_backend.recommendation.dto.response.RecommendationBatchCreateResponse;
 import com.team.dating_backend.recommendation.entity.RecommendationBatch;
 import com.team.dating_backend.recommendation.entity.RecommendationItem;
+import com.team.dating_backend.recommendation.entity.SimulationRecommendation;
 import com.team.dating_backend.recommendation.enums.RecommendationBatchStatus;
 import com.team.dating_backend.recommendation.enums.RecommendationErrorCode;
+import com.team.dating_backend.recommendation.enums.SimulationRecommendationStatus;
 import com.team.dating_backend.recommendation.exception.RecommendationBusinessException;
 import com.team.dating_backend.recommendation.repository.RecommendationBatchRepository;
 import com.team.dating_backend.recommendation.repository.RecommendationCandidatePosition;
+import com.team.dating_backend.recommendation.repository.RecommendationCandidateRepository;
 import com.team.dating_backend.recommendation.repository.RecommendationCycleRepository;
 import com.team.dating_backend.recommendation.repository.RecommendationItemRepository;
+import com.team.dating_backend.recommendation.repository.SimulationRecommendationRepository;
 import com.team.dating_backend.user.entity.User;
 import com.team.dating_backend.user.enums.UserStatus;
 import com.team.dating_backend.user.repository.UserRepository;
@@ -33,6 +37,8 @@ public class RecommendationBatchCreateService {
     private final RecommendationBatchRepository recommendationBatchRepository;
     private final RecommendationItemRepository recommendationItemRepository;
     private final RecommendationCycleRepository recommendationCycleRepository;
+    private final RecommendationCandidateRepository recommendationCandidateRepository;
+    private final SimulationRecommendationRepository simulationRecommendationRepository;
 
     @Transactional
     public Optional<RecommendationBatchCreateResponse> createRecommendationBatch(
@@ -59,11 +65,13 @@ public class RecommendationBatchCreateService {
         if (selection.candidates().isEmpty() && selection.isCycleCompleted()) {
             selection = cycleSelectionService.selectCandidates(requesterUserId, BATCH_SIZE);
         }
-        if (selection.candidates().isEmpty()) {
+        List<SimulationRecommendation> simulationRecommendations = eligiblePendingSimulationRecommendations(
+            requesterUserId);
+        if (selection.candidates().isEmpty() && simulationRecommendations.isEmpty()) {
             return Optional.empty();
         }
         return Optional.of(response(saveBatch(
-            requesterUserId, selection, RecommendationBatchStatus.READY)));
+            requesterUserId, selection, simulationRecommendations, RecommendationBatchStatus.READY)));
     }
 
     private Optional<RecommendationBatch> createActiveBatch(Long requesterUserId) {
@@ -76,17 +84,20 @@ public class RecommendationBatchCreateService {
 
         RecommendationCycleSelection selection = cycleSelectionService
             .selectCandidates(requesterUserId, BATCH_SIZE);
-        if (selection.candidates().isEmpty()) {
+        List<SimulationRecommendation> simulationRecommendations = eligiblePendingSimulationRecommendations(
+            requesterUserId);
+        if (selection.candidates().isEmpty() && simulationRecommendations.isEmpty()) {
             return Optional.empty();
         }
 
         return Optional.of(saveBatch(
-            requesterUserId, selection, RecommendationBatchStatus.ACTIVE));
+            requesterUserId, selection, simulationRecommendations, RecommendationBatchStatus.ACTIVE));
     }
 
     private RecommendationBatch saveBatch(
         Long requesterUserId,
         RecommendationCycleSelection selection,
+        List<SimulationRecommendation> simulationRecommendations,
         RecommendationBatchStatus status) {
         LocalDateTime now = LocalDateTime.now();
         RecommendationBatch batch = recommendationBatchRepository.save(new RecommendationBatch(
@@ -98,10 +109,18 @@ public class RecommendationBatchCreateService {
             status == RecommendationBatchStatus.ACTIVE ? now : null));
         List<RecommendationCandidatePosition> shuffled = new ArrayList<>(selection.candidates());
         Collections.shuffle(shuffled);
-        List<RecommendationItem> items = new ArrayList<>(shuffled.size());
+        List<RecommendationItem> items = new ArrayList<>(
+            shuffled.size() + simulationRecommendations.size());
         for (int index = 0; index < shuffled.size(); index++) {
             items.add(new RecommendationItem(
                 batch.getId(), shuffled.get(index).userId(), index + 1));
+        }
+        for (SimulationRecommendation recommendation : simulationRecommendations) {
+            RecommendationItem item = new RecommendationItem(
+                batch.getId(), recommendation.getCandidateUserId(), items.size() + 1);
+            item.markSimulationRequested();
+            items.add(item);
+            recommendation.includeIn(selection.cycleId());
         }
         if (!items.isEmpty()) {
             recommendationItemRepository.saveAll(items);
@@ -109,10 +128,13 @@ public class RecommendationBatchCreateService {
         return batch;
     }
 
-    @Transactional
-    public Optional<RecommendationBatchCreateResponse> refreshRecommendationBatch(
+    private List<SimulationRecommendation> eligiblePendingSimulationRecommendations(
         Long requesterUserId) {
-        return createRecommendationBatch(requesterUserId);
+        return simulationRecommendationRepository.findAllByOwnerUserIdAndStatusOrderByIdAsc(
+            requesterUserId, SimulationRecommendationStatus.PENDING).stream()
+            .filter(recommendation -> recommendationCandidateRepository.isEligibleWithoutPreferences(
+                requesterUserId, recommendation.getCandidateUserId()))
+            .toList();
     }
 
     @Transactional

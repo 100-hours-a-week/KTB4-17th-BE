@@ -10,16 +10,20 @@ import com.team.dating_backend.recommendation.dto.request.RecommendationPreferen
 import com.team.dating_backend.recommendation.entity.RecommendationBatch;
 import com.team.dating_backend.recommendation.entity.RecommendationCycle;
 import com.team.dating_backend.recommendation.entity.RecommendationItem;
+import com.team.dating_backend.recommendation.entity.SimulationRecommendation;
 import com.team.dating_backend.recommendation.enums.RecommendationBatchStatus;
 import com.team.dating_backend.recommendation.enums.RecommendationCycleStatus;
+import com.team.dating_backend.recommendation.enums.SimulationRecommendationStatus;
 import com.team.dating_backend.recommendation.repository.RecommendationBatchRepository;
 import com.team.dating_backend.recommendation.repository.RecommendationCycleRepository;
 import com.team.dating_backend.recommendation.repository.RecommendationItemRepository;
+import com.team.dating_backend.recommendation.repository.SimulationRecommendationRepository;
 import com.team.dating_backend.user.entity.User;
 import com.team.dating_backend.user.enums.Gender;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -85,6 +89,9 @@ class RecommendationBatchCreateServiceIntegrationTest {
     private RecommendationCycleRepository cycleRepository;
 
     @Autowired
+    private SimulationRecommendationRepository simulationRecommendationRepository;
+
+    @Autowired
     private EntityManager entityManager;
 
     @Autowired
@@ -95,6 +102,7 @@ class RecommendationBatchCreateServiceIntegrationTest {
 
     @BeforeEach
     void setUp() {
+        jdbc.update("DELETE FROM simulation_recommendations");
         jdbc.update("DELETE FROM recommendation_items");
         jdbc.update("DELETE FROM recommendation_batches");
         jdbc.update("DELETE FROM recommendation_cycles");
@@ -126,6 +134,7 @@ class RecommendationBatchCreateServiceIntegrationTest {
     @Test
     void 아이템_저장에_실패하면_배치와_사이클_조회_위치를_함께_롤백한다() {
         Fixture fixture = candidates(2);
+        simulationCandidate(fixture.requesterUserId(), 20_000L);
         doThrow(new IllegalStateException()).when(itemRepository).saveAll(any());
 
         assertThatThrownBy(() -> service.createRecommendationBatch(fixture.requesterUserId()))
@@ -139,6 +148,58 @@ class RecommendationBatchCreateServiceIntegrationTest {
         assertThat(cycle.isWrapped()).isFalse();
         assertThat(cycle.getStatus()).isEqualTo(RecommendationCycleStatus.ACTIVE);
         assertThat(cycle.getCompletedAt()).isNull();
+        assertThat(simulationRecommendationRepository.findAll()).singleElement()
+            .extracting(SimulationRecommendation::getStatus)
+            .isEqualTo(SimulationRecommendationStatus.PENDING);
+    }
+
+    @Test
+    void 새_READY_배치를_생성할_때_대기_중인_AI_후보를_마지막_순위에_편입한다() {
+        Fixture fixture = candidates(600);
+        service.createRecommendationBatch(fixture.requesterUserId()).orElseThrow();
+        Long firstAiCandidate = simulationCandidate(fixture.requesterUserId(), 20_001L);
+        Long secondAiCandidate = simulationCandidate(fixture.requesterUserId(), 20_002L);
+
+        Long readyBatchId = service.createReadyBatch(fixture.requesterUserId())
+            .orElseThrow()
+            .batchId();
+
+        List<RecommendationItem> stored = itemRepository
+            .findAllByRecommendationBatchId(readyBatchId).stream()
+            .sorted(Comparator.comparingInt(RecommendationItem::getRankingOrder))
+            .toList();
+        assertThat(stored).hasSize(302);
+        assertThat(stored.subList(300, 302))
+            .extracting(RecommendationItem::getCandidateUserId)
+            .containsExactly(firstAiCandidate, secondAiCandidate);
+        assertThat(stored.subList(300, 302))
+            .allSatisfy(item -> assertThat(item.isSimulationRequested()).isTrue());
+        RecommendationBatch readyBatch = batchRepository.findById(readyBatchId).orElseThrow();
+        assertThat(simulationRecommendationRepository.findAll())
+            .allSatisfy(recommendation -> {
+                assertThat(recommendation.getStatus())
+                    .isEqualTo(SimulationRecommendationStatus.INCLUDED);
+                assertThat(recommendation.getRecommendationCycleId())
+                    .isEqualTo(readyBatch.getRecommendationCycleId());
+            });
+    }
+
+    @Test
+    void 일반_후보가_없어도_대기_중인_AI_후보로_ACTIVE_배치를_생성한다() {
+        Fixture fixture = candidates(0);
+        Long aiCandidate = simulationCandidate(fixture.requesterUserId(), 20_001L);
+
+        Long activeBatchId = service.createRecommendationBatch(fixture.requesterUserId())
+            .orElseThrow()
+            .batchId();
+
+        assertThat(itemRepository.findAllByRecommendationBatchId(activeBatchId))
+            .singleElement()
+            .satisfies(item -> {
+                assertThat(item.getCandidateUserId()).isEqualTo(aiCandidate);
+                assertThat(item.getRankingOrder()).isEqualTo(1);
+                assertThat(item.isSimulationRequested()).isTrue();
+            });
     }
 
     @Test
@@ -412,6 +473,20 @@ class RecommendationBatchCreateServiceIntegrationTest {
         ReflectionTestUtils.setField(user, "recommendationRandomKey", randomKey);
         entityManager.persist(user);
         return user;
+    }
+
+    private Long simulationCandidate(Long requesterUserId, long randomKey) {
+        return transactions.execute(status -> {
+            User candidate = activeUser(Gender.MALE, randomKey);
+            Profile profile = new Profile(candidate);
+            profile.updateProfile(null, "AI후보" + randomKey, (short) 170,
+                null, null, null, null, null, null, null);
+            entityManager.persist(profile);
+            entityManager.persist(new SimulationRecommendation(
+                requesterUserId, candidate.getId(), NOW));
+            entityManager.flush();
+            return candidate.getId();
+        });
     }
 
     private RecommendationPreferenceSaveRequest preferenceWithMaxHeight(int maxHeight) {

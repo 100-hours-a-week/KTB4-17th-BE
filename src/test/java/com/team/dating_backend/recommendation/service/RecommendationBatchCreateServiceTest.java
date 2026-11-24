@@ -18,8 +18,10 @@ import com.team.dating_backend.recommendation.enums.RecommendationGenerationType
 import com.team.dating_backend.recommendation.exception.RecommendationBusinessException;
 import com.team.dating_backend.recommendation.repository.RecommendationBatchRepository;
 import com.team.dating_backend.recommendation.repository.RecommendationCandidatePosition;
+import com.team.dating_backend.recommendation.repository.RecommendationCandidateRepository;
 import com.team.dating_backend.recommendation.repository.RecommendationCycleRepository;
 import com.team.dating_backend.recommendation.repository.RecommendationItemRepository;
+import com.team.dating_backend.recommendation.repository.SimulationRecommendationRepository;
 import com.team.dating_backend.user.entity.User;
 import com.team.dating_backend.user.enums.UserStatus;
 import com.team.dating_backend.user.repository.UserRepository;
@@ -38,6 +40,8 @@ class RecommendationBatchCreateServiceTest {
     private RecommendationBatchRepository recommendationBatchRepository;
     private RecommendationItemRepository recommendationItemRepository;
     private RecommendationCycleRepository recommendationCycleRepository;
+    private RecommendationCandidateRepository recommendationCandidateRepository;
+    private SimulationRecommendationRepository simulationRecommendationRepository;
     private RecommendationBatchCreateService service;
 
     @BeforeEach
@@ -47,12 +51,16 @@ class RecommendationBatchCreateServiceTest {
         recommendationBatchRepository = mock(RecommendationBatchRepository.class);
         recommendationItemRepository = mock(RecommendationItemRepository.class);
         recommendationCycleRepository = mock(RecommendationCycleRepository.class);
+        recommendationCandidateRepository = mock(RecommendationCandidateRepository.class);
+        simulationRecommendationRepository = mock(SimulationRecommendationRepository.class);
         service = new RecommendationBatchCreateService(
             userRepository,
             cycleSelectionService,
             recommendationBatchRepository,
             recommendationItemRepository,
-            recommendationCycleRepository);
+            recommendationCycleRepository,
+            recommendationCandidateRepository,
+            simulationRecommendationRepository);
         given(recommendationBatchRepository.save(any(RecommendationBatch.class))).willAnswer(
             invocation -> {
                 RecommendationBatch batch = invocation.getArgument(0);

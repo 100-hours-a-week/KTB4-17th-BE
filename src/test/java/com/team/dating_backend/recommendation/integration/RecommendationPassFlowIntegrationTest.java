@@ -28,6 +28,7 @@ import com.team.dating_backend.recommendation.repository.RecommendationBatchRepo
 import com.team.dating_backend.recommendation.repository.RecommendationCycleRepository;
 import com.team.dating_backend.recommendation.repository.RecommendationItemRepository;
 import com.team.dating_backend.recommendation.service.RecommendationBatchCreateService;
+import com.team.dating_backend.recommendation.service.RecommendationBatchTransitionService;
 import com.team.dating_backend.recommendation.service.RecommendationCycleSelectionService;
 import com.team.dating_backend.recommendation.service.RecommendationItemGetService;
 import com.team.dating_backend.recommendation.service.RecommendationPassSaveService;
@@ -135,6 +136,9 @@ class RecommendationPassFlowIntegrationTest {
     private RecommendationBatchCreateService batchCreateService;
 
     @Autowired
+    private RecommendationBatchTransitionService batchTransitionService;
+
+    @Autowired
     private LikeSendService likeSendService;
 
     @Autowired
@@ -218,10 +222,11 @@ class RecommendationPassFlowIntegrationTest {
         assertThat(itemRepository.existsEligibleCandidateInActiveBatch(targetId, userId)).isTrue();
         assertThat(itemRepository.count()).isEqualTo(3);
 
-        Long newBatchId = batchCreateService.refreshRecommendationBatch(userId).orElseThrow().batchId();
+        Long readyBatchId = batchCreateService.createReadyBatch(userId).orElseThrow().batchId();
+        batchTransitionService.transition(userId, batchId).orElseThrow();
         assertThat(jdbcTemplate.queryForList(
             "select candidate_user_id from recommendation_items where recommendation_batch_id = ?",
-            Long.class, newBatchId)).containsExactly(nextId);
+            Long.class, readyBatchId)).containsExactly(nextId);
         assertThat(passCount()).isEqualTo(1);
     }
 
@@ -555,6 +560,7 @@ class RecommendationPassFlowIntegrationTest {
             RecommendationPassSaveService.class,
             RecommendationBatchController.class,
             RecommendationBatchCreateService.class,
+            RecommendationBatchTransitionService.class,
             RecommendationCycleSelectionService.class,
             RecommendationItemGetService.class,
             LikeSendService.class,
