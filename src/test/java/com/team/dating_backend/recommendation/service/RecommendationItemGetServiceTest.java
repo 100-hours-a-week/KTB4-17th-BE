@@ -15,6 +15,7 @@ import com.team.dating_backend.profile.enums.Mbti;
 import com.team.dating_backend.profile.service.ProfileImageGetService;
 import com.team.dating_backend.recommendation.dto.response.RecommendationItemsGetResponse;
 import com.team.dating_backend.recommendation.entity.RecommendationBatch;
+import com.team.dating_backend.recommendation.enums.RecommendationBatchStatus;
 import com.team.dating_backend.recommendation.enums.RecommendationErrorCode;
 import com.team.dating_backend.recommendation.exception.RecommendationBusinessException;
 import com.team.dating_backend.recommendation.repository.RecommendationBatchRepository;
@@ -25,7 +26,6 @@ import com.team.dating_backend.user.enums.UserStatus;
 import com.team.dating_backend.user.repository.UserRepository;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -62,7 +62,7 @@ class RecommendationItemGetServiceTest {
     void 첫_조회에서_추천_후보_20개와_다음_커서를_반환한다() {
         givenActiveRequesterAndBatch();
         List<RecommendationItemCandidateRow> rows = LongStream.range(0, 21)
-            .mapToObj(index -> row(101L + index, 21L + index))
+            .mapToObj(index -> row(301L - index, Math.toIntExact(index + 1), 21L + index))
             .toList();
         given(recommendationItemRepository.findEligibleItems(
             42L, 5L, null, PageRequest.of(0, 21)))
@@ -86,8 +86,8 @@ class RecommendationItemGetServiceTest {
         RecommendationItemsGetResponse response = service.getRecommendationItems(5L, 42L, null);
 
         assertThat(response.items()).hasSize(20);
-        assertThat(response.items().getFirst().itemId()).isEqualTo(101L);
-        assertThat(response.items().getLast().itemId()).isEqualTo(120L);
+        assertThat(response.items().getFirst().itemId()).isEqualTo(301L);
+        assertThat(response.items().getLast().itemId()).isEqualTo(282L);
         assertThat(response.items().getFirst().candidate().userId()).isEqualTo(21L);
         assertThat(response.items().getFirst().candidate().nickname()).isEqualTo("하리");
         assertThat(response.items().getFirst().candidate().age())
@@ -108,19 +108,19 @@ class RecommendationItemGetServiceTest {
                     (short) 2,
                     "https://example.com/704",
                     Instant.parse("2026-09-27T12:00:00Z")));
-        assertThat(response.pageInfo().nextCursor()).isEqualTo(120L);
+        assertThat(response.pageInfo().nextCursor()).isEqualTo(20L);
         assertThat(response.pageInfo().hasNext()).isTrue();
         assertThat(response.pageInfo().batchId()).isEqualTo(42L);
     }
 
     @Test
-    void 삭제된_커서도_ID_경계로_사용해_다음_페이지를_조회한다() {
+    void 다음_페이지는_이전_페이지의_마지막_노출_순서_이후부터_조회한다() {
         givenActiveRequesterAndBatch();
         given(recommendationItemRepository.findEligibleItems(
-            42L, 5L, 101L, PageRequest.of(0, 21)))
-            .willReturn(List.of(row(102L, 22L)));
+            42L, 5L, 20, PageRequest.of(0, 21)))
+            .willReturn(List.of(row(102L, 21, 22L)));
 
-        RecommendationItemsGetResponse response = service.getRecommendationItems(5L, 42L, 101L);
+        RecommendationItemsGetResponse response = service.getRecommendationItems(5L, 42L, 20L);
 
         assertThat(response.items()).extracting(item -> item.itemId()).containsExactly(102L);
         assertThat(response.items().getFirst().candidate().images()).isEmpty();
@@ -132,14 +132,14 @@ class RecommendationItemGetServiceTest {
     void 페이지_조회_시_추천_후보가_중복되거나_누락되지_않는다() {
         givenActiveRequesterAndBatch();
         List<RecommendationItemCandidateRow> firstQueryRows = LongStream.range(0, 21)
-            .mapToObj(index -> row(101L + index, 41L + index))
+            .mapToObj(index -> row(301L - index, Math.toIntExact(index + 1), 41L + index))
             .toList();
         given(recommendationItemRepository.findEligibleItems(
             42L, 5L, null, PageRequest.of(0, 21)))
             .willReturn(firstQueryRows);
         given(recommendationItemRepository.findEligibleItems(
-            42L, 5L, 120L, PageRequest.of(0, 21)))
-            .willReturn(List.of(row(121L, 61L)));
+            42L, 5L, 20, PageRequest.of(0, 21)))
+            .willReturn(List.of(row(121L, 21, 61L)));
 
         RecommendationItemsGetResponse firstPage = service.getRecommendationItems(
             5L, 42L, null);
@@ -147,7 +147,7 @@ class RecommendationItemGetServiceTest {
             5L, 42L, firstPage.pageInfo().nextCursor());
 
         assertThat(firstPage.items()).hasSize(20);
-        assertThat(firstPage.pageInfo().nextCursor()).isEqualTo(120L);
+        assertThat(firstPage.pageInfo().nextCursor()).isEqualTo(20L);
         assertThat(secondPage.pageInfo().nextCursor()).isNull();
         assertThat(Stream.concat(firstPage.items().stream(), secondPage.items().stream())
             .map(item -> item.candidate().userId()))
@@ -177,7 +177,7 @@ class RecommendationItemGetServiceTest {
         given(recommendationItemRepository.findEligibleItems(
             42L, 5L, null, PageRequest.of(0, 21)))
             .willReturn(List.of(new RecommendationItemCandidateRow(
-                101L, 21L, LocalDate.now().minusYears(30).plusDays(1),
+                101L, 1, 21L, LocalDate.now().minusYears(30).plusDays(1),
                 "하리", JobCategory.IT_DATA, Mbti.INFP, "서울특별시", "강남구")));
 
         RecommendationItemsGetResponse response = service.getRecommendationItems(5L, 42L, null);
@@ -200,7 +200,7 @@ class RecommendationItemGetServiceTest {
     }
 
     @Test
-    void 타인의_배치나_삭제된_배치는_조회할_수_없다() {
+    void 타인의_배치나_READY_배치는_조회할_수_없다() {
         User requester = mock(User.class);
         given(requester.getStatus()).willReturn(UserStatus.ACTIVE);
         given(userRepository.findById(5L)).willReturn(Optional.of(requester));
@@ -210,10 +210,10 @@ class RecommendationItemGetServiceTest {
 
         assertUnavailable();
 
-        RecommendationBatch deletedBatch = mock(RecommendationBatch.class);
-        given(deletedBatch.getUserId()).willReturn(5L);
-        given(deletedBatch.getDeletedAt()).willReturn(LocalDateTime.now());
-        given(recommendationBatchRepository.findById(42L)).willReturn(Optional.of(deletedBatch));
+        RecommendationBatch readyBatch = mock(RecommendationBatch.class);
+        given(readyBatch.getUserId()).willReturn(5L);
+        given(readyBatch.getStatus()).willReturn(RecommendationBatchStatus.READY);
+        given(recommendationBatchRepository.findById(42L)).willReturn(Optional.of(readyBatch));
 
         assertUnavailable();
         verifyNoInteractions(recommendationItemRepository);
@@ -245,12 +245,13 @@ class RecommendationItemGetServiceTest {
         given(userRepository.findById(5L)).willReturn(Optional.of(requester));
         RecommendationBatch batch = mock(RecommendationBatch.class);
         given(batch.getUserId()).willReturn(5L);
+        given(batch.getStatus()).willReturn(RecommendationBatchStatus.ACTIVE);
         given(recommendationBatchRepository.findById(42L)).willReturn(Optional.of(batch));
     }
 
-    private RecommendationItemCandidateRow row(Long itemId, Long userId) {
+    private RecommendationItemCandidateRow row(Long itemId, int rankingOrder, Long userId) {
         return new RecommendationItemCandidateRow(
-            itemId, userId, LocalDate.now().minusYears(29), "하리", JobCategory.IT_DATA,
+            itemId, rankingOrder, userId, LocalDate.now().minusYears(29), "하리", JobCategory.IT_DATA,
             Mbti.INFP, "서울특별시", "강남구");
     }
 

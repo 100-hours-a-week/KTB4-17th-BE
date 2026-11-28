@@ -12,10 +12,12 @@ import com.team.dating_backend.aisimulation.kafka.AiSimulationRecommendationCons
 import com.team.dating_backend.aisimulation.kafka.AiSimulationFailureClassifier;
 import com.team.dating_backend.aisimulation.repository.AiSimulationSessionRepository;
 import com.team.dating_backend.recommendation.entity.RecommendationItem;
+import com.team.dating_backend.recommendation.enums.RecommendationBatchStatus;
 import com.team.dating_backend.recommendation.enums.SimulationRecommendationResult;
 import com.team.dating_backend.recommendation.repository.RecommendationBatchRepository;
 import com.team.dating_backend.recommendation.repository.RecommendationItemRepository;
 import com.team.dating_backend.recommendation.service.RecommendationBatchCreateService;
+import com.team.dating_backend.recommendation.service.RecommendationCycleSelectionService;
 import com.team.dating_backend.recommendation.service.SimulationRecommendationService;
 import com.team.dating_backend.user.entity.User;
 import com.team.dating_backend.user.enums.Gender;
@@ -54,7 +56,7 @@ import org.testcontainers.mysql.MySQLContainer;
 @Import(
     {AiSimulationRecommendationConsumer.class, AiSimulationRecommendationService.class,
         SimulationRecommendationService.class, RecommendationBatchCreateService.class,
-        AiSimulationFailureClassifier.class}
+        RecommendationCycleSelectionService.class, AiSimulationFailureClassifier.class}
 )
 @Testcontainers
 @Timeout(30)
@@ -90,7 +92,8 @@ class AiSimulationRecommendationIntegrationTest {
     @BeforeEach
     void setUp() {
         for (String table : List.of("recommendation_passes", "user_blocks", "likes", "matches",
-            "recommendation_items", "recommendation_batches", "profiles", "ai_simulation_sessions", "users")) {
+            "recommendation_items", "recommendation_batches", "recommendation_cycles", "profiles",
+            "ai_simulation_sessions", "users")) {
             jdbc.update("DELETE FROM " + table);
         }
         requester = user("요청자");
@@ -116,13 +119,15 @@ class AiSimulationRecommendationIntegrationTest {
             assertThat(item.getRankingOrder()).isEqualTo(original.getRankingOrder());
             assertThat(item.isSimulationRequested()).isTrue();
         });
-        assertThat(batches.findByUserIdAndDeletedAtIsNull(requester)).isEmpty();
+        assertThat(batches.findByUserIdAndStatus(
+            requester, RecommendationBatchStatus.ACTIVE)).isEmpty();
     }
 
     @Test
     void 기존_일반_추천은_항목과_순위를_유지하면서_시뮬레이션_출처만_추가한다() {
+        jdbc.update("UPDATE users SET gender='FEMALE' WHERE id=?", requester);
         long batchId = batchService.createRecommendationBatch(target).orElseThrow().batchId();
-        var original = items.saveAndFlush(new RecommendationItem(batchId, requester, 7));
+        var original = items.findAllByRecommendationBatchId(batchId).getFirst();
 
         assertThat(service.addRequester(sessionId)).isEqualTo(SimulationRecommendationResult.APPLIED);
         consume(sessionId);
@@ -130,7 +135,7 @@ class AiSimulationRecommendationIntegrationTest {
 
         assertThat(targetItems()).singleElement().satisfies(item -> {
             assertThat(item.getId()).isEqualTo(original.getId());
-            assertThat(item.getRankingOrder()).isEqualTo(7);
+            assertThat(item.getRankingOrder()).isEqualTo(original.getRankingOrder());
             assertThat(item.isSimulationRequested()).isTrue();
         });
     }
@@ -228,7 +233,7 @@ class AiSimulationRecommendationIntegrationTest {
     void DB_저장_실패는_Consumer_밖으로_전달하고_추천_전체를_롤백한다() {
         jdbc.execute("""
             ALTER TABLE recommendation_items ADD CONSTRAINT test_reject_simulation_recommendation
-            CHECK (simulation_requested = FALSE)
+            CHECK (is_simulation_requested = FALSE)
             """);
         try {
             assertThatThrownBy(() -> consume(sessionId)).isInstanceOf(DataIntegrityViolationException.class);
@@ -259,7 +264,8 @@ class AiSimulationRecommendationIntegrationTest {
     }
 
     private List<RecommendationItem> targetItems() {
-        var batch = batches.findByUserIdAndDeletedAtIsNull(target).orElseThrow();
+        var batch = batches.findByUserIdAndStatus(
+            target, RecommendationBatchStatus.ACTIVE).orElseThrow();
         return items.findAllByRecommendationBatchId(batch.getId());
     }
 

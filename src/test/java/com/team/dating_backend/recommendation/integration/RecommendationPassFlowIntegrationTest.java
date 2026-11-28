@@ -20,11 +20,16 @@ import com.team.dating_backend.profile.service.ProfileImageGetService;
 import com.team.dating_backend.recommendation.controller.RecommendationBatchController;
 import com.team.dating_backend.recommendation.controller.RecommendationPassController;
 import com.team.dating_backend.recommendation.entity.RecommendationBatch;
+import com.team.dating_backend.recommendation.entity.RecommendationCycle;
 import com.team.dating_backend.recommendation.entity.RecommendationItem;
+import com.team.dating_backend.recommendation.enums.RecommendationBatchStatus;
+import com.team.dating_backend.recommendation.enums.RecommendationGenerationType;
 import com.team.dating_backend.recommendation.repository.RecommendationBatchRepository;
+import com.team.dating_backend.recommendation.repository.RecommendationCycleRepository;
 import com.team.dating_backend.recommendation.repository.RecommendationItemRepository;
 import com.team.dating_backend.recommendation.service.RecommendationBatchCreateService;
 import com.team.dating_backend.recommendation.service.RecommendationBatchGetService;
+import com.team.dating_backend.recommendation.service.RecommendationCycleSelectionService;
 import com.team.dating_backend.recommendation.service.RecommendationItemGetService;
 import com.team.dating_backend.recommendation.service.RecommendationPassSaveService;
 import com.team.dating_backend.security.ApiAccessDeniedHandler;
@@ -122,6 +127,9 @@ class RecommendationPassFlowIntegrationTest {
     private RecommendationBatchRepository batchRepository;
 
     @Autowired
+    private RecommendationCycleRepository cycleRepository;
+
+    @Autowired
     private RecommendationItemRepository itemRepository;
 
     @Autowired
@@ -162,6 +170,7 @@ class RecommendationPassFlowIntegrationTest {
         jdbcTemplate.update("delete from likes");
         jdbcTemplate.update("delete from recommendation_items");
         jdbcTemplate.update("delete from recommendation_batches");
+        jdbcTemplate.update("delete from recommendation_cycles");
         jdbcTemplate.update("delete from profiles");
         userRepository.deleteAllInBatch();
         userId = activeUser(Gender.MALE);
@@ -241,7 +250,8 @@ class RecommendationPassFlowIntegrationTest {
             .isFalse();
         assertThat(batchRepository.count()).isEqualTo(2);
         assertThat(itemRepository.count()).isEqualTo(3);
-        assertThat(batchRepository.findByUserIdAndDeletedAtIsNull(userId).orElseThrow().getId())
+        assertThat(batchRepository.findByUserIdAndStatus(
+            userId, RecommendationBatchStatus.ACTIVE).orElseThrow().getId())
             .isEqualTo(batchId);
     }
 
@@ -474,7 +484,12 @@ class RecommendationPassFlowIntegrationTest {
     }
 
     private Long batch(Long owner, List<Long> candidates) {
-        Long id = batchRepository.save(new RecommendationBatch(owner, LocalDateTime.now())).getId();
+        LocalDateTime now = LocalDateTime.now();
+        RecommendationCycle cycle = cycleRepository.save(
+            new RecommendationCycle(owner, 100L, 0L, now));
+        Long id = batchRepository.save(new RecommendationBatch(
+            owner, cycle.getId(), RecommendationGenerationType.DEFAULT,
+            RecommendationBatchStatus.ACTIVE, now, now)).getId();
         for (int index = 0; index < candidates.size(); index++) {
             itemRepository.save(new RecommendationItem(id, candidates.get(index), index + 1));
         }
@@ -541,6 +556,7 @@ class RecommendationPassFlowIntegrationTest {
             RecommendationPassSaveService.class,
             RecommendationBatchController.class,
             RecommendationBatchCreateService.class,
+            RecommendationCycleSelectionService.class,
             RecommendationBatchGetService.class,
             RecommendationItemGetService.class,
             LikeSendService.class,

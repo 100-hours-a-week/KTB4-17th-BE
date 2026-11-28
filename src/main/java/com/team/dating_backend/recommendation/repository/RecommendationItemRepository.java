@@ -24,7 +24,7 @@ public interface RecommendationItemRepository extends JpaRepository<Recommendati
         JOIN User candidate ON candidate.id = item.candidateUserId
         JOIN Profile profile ON profile.user = candidate AND profile.deletedAt IS NULL
         WHERE batch.userId = :requesterUserId
-          AND batch.deletedAt IS NULL
+          AND batch.status = com.team.dating_backend.recommendation.enums.RecommendationBatchStatus.ACTIVE
           AND requester.status = com.team.dating_backend.user.enums.UserStatus.ACTIVE
           AND candidate.id = :userId
           AND
@@ -35,21 +35,23 @@ public interface RecommendationItemRepository extends JpaRepository<Recommendati
 
     @Query("""
         SELECT new com.team.dating_backend.recommendation.repository.RecommendationItemCandidateRow(
-            item.id, candidate.id, candidate.birthDate, profile.nickname, profile.job,
+            item.id, item.rankingOrder, candidate.id, candidate.birthDate, profile.nickname, profile.job,
             profile.mbti, region.provinceName, region.regionName)
         FROM RecommendationItem item
+        JOIN RecommendationBatch batch ON batch.id = item.recommendationBatchId
         JOIN User candidate ON candidate.id = item.candidateUserId
         JOIN Profile profile ON profile.user = candidate AND profile.deletedAt IS NULL
         LEFT JOIN profile.activityRegion region
-        WHERE item.recommendationBatchId = :batchId
-          AND (:cursorItemId IS NULL OR item.id > :cursorItemId)
+        WHERE batch.id = :batchId
+          AND batch.status = com.team.dating_backend.recommendation.enums.RecommendationBatchStatus.ACTIVE
+          AND (:cursorRankingOrder IS NULL OR item.rankingOrder > :cursorRankingOrder)
           AND
         """ + RecommendationEligibilityQuery.ELIGIBLE_CANDIDATE_PREDICATE + """
-        ORDER BY item.id ASC
+        ORDER BY item.rankingOrder ASC
         """)
     List<RecommendationItemCandidateRow> findEligibleItems(
         @Param("batchId") Long batchId,
         @Param("requesterUserId") Long requesterUserId,
-        @Param("cursorItemId") Long cursorItemId,
+        @Param("cursorRankingOrder") Integer cursorRankingOrder,
         Pageable pageable);
 }

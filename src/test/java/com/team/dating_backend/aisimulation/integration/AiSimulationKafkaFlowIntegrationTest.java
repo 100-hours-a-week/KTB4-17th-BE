@@ -70,6 +70,7 @@ import com.team.dating_backend.notification.service.NotificationCreateRequestedV
 import com.team.dating_backend.notification.service.NotificationRequestOutboxService;
 import com.team.dating_backend.notification.service.NotificationRequestService;
 import com.team.dating_backend.recommendation.service.RecommendationBatchCreateService;
+import com.team.dating_backend.recommendation.service.RecommendationCycleSelectionService;
 import com.team.dating_backend.recommendation.service.SimulationRecommendationService;
 import com.team.dating_backend.security.ServiceAuthenticationPrincipal;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -182,6 +183,7 @@ import tools.jackson.databind.json.JsonMapper;
         AiSimulationCompletedNotificationConsumer.class, AiSimulationNotificationProcessor.class,
         AiSimulationNotificationService.class, AiSimulationRecommendationService.class,
         SimulationRecommendationService.class, RecommendationBatchCreateService.class,
+        RecommendationCycleSelectionService.class,
         NotificationRequestService.class, NotificationRequestOutboxService.class, NotificationRequestOutboxCodec.class,
         NotificationCreateRequestedValidator.class, KafkaProducerConfiguration.class,
         AiSimulationKafkaConfiguration.class,
@@ -256,16 +258,19 @@ class AiSimulationKafkaFlowIntegrationTest {
     void setUp() {
         for (String table : List.of("notification_request_outbox", "notifications", "ai_simulation_messages",
             "ai_simulation_reports", "ai_simulation_sessions", "user_pair_locks", "recommendation_items",
-            "recommendation_batches", "recommendation_passes", "user_blocks", "profiles", "users")) {
+            "recommendation_batches", "recommendation_cycles", "recommendation_passes", "user_blocks", "profiles",
+            "users")) {
             jdbc.update("DELETE FROM " + table);
         }
         for (long id = 7; id <= 8; id++) {
-            jdbc.update("""
-                INSERT INTO users (id, birth_date, created_at, last_accessed_at, updated_at, name,
-                    face_verification_status, gender, persona_onboarding_status, status)
-                VALUES (?, '1995-01-01', UTC_TIMESTAMP(6), UTC_TIMESTAMP(6), UTC_TIMESTAMP(6), '통합회원',
-                    'NOT_VERIFIED', 'MALE', 'CONFIRMED', 'ACTIVE')
-                """, id);
+            jdbc.update(
+                """
+                    INSERT INTO users (id, recommendation_random_key, birth_date, created_at, last_accessed_at, updated_at, name,
+                        face_verification_status, gender, persona_onboarding_status, status)
+                    VALUES (?, ?, '1995-01-01', UTC_TIMESTAMP(6), UTC_TIMESTAMP(6), UTC_TIMESTAMP(6), '통합회원',
+                        'NOT_VERIFIED', 'MALE', 'CONFIRMED', 'ACTIVE')
+                    """,
+                id, id);
             jdbc.update(
                 "INSERT INTO profiles (user_id, nickname, created_at, updated_at) VALUES (?, ?, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))",
                 id, "flow-" + id);
@@ -677,7 +682,7 @@ class AiSimulationKafkaFlowIntegrationTest {
             assertThat(jdbc.queryForObject("""
                 SELECT COUNT(*) FROM recommendation_items item JOIN recommendation_batches batch
                     ON batch.id=item.recommendation_batch_id
-                WHERE batch.user_id=? AND item.candidate_user_id=? AND item.simulation_requested=true
+                WHERE batch.user_id=? AND item.candidate_user_id=? AND item.is_simulation_requested=true
                 """, Integer.class, session.getTargetUserId(), session.getUserId())).isEqualTo(1);
         });
     }

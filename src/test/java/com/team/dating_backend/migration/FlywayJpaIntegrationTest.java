@@ -7,12 +7,16 @@ import com.team.dating_backend.matching.repository.LikeRepository;
 import com.team.dating_backend.profile.entity.Profile;
 import com.team.dating_backend.profile.enums.JobCategory;
 import com.team.dating_backend.recommendation.entity.RecommendationBatch;
+import com.team.dating_backend.recommendation.entity.RecommendationCycle;
 import com.team.dating_backend.recommendation.entity.RecommendationItem;
+import com.team.dating_backend.recommendation.enums.RecommendationBatchStatus;
+import com.team.dating_backend.recommendation.enums.RecommendationGenerationType;
 import com.team.dating_backend.recommendation.repository.RecommendationItemRepository;
 import com.team.dating_backend.user.entity.User;
 import com.team.dating_backend.user.enums.Gender;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -74,8 +78,12 @@ class FlywayJpaIntegrationTest {
         Profile candidate = activeProfile("추천회원", JobCategory.IT_DATA);
         Long viewerId = viewer.getUser().getId();
         Long candidateId = candidate.getUser().getId();
-        RecommendationBatch batch = entityManager.persist(
-            new RecommendationBatch(viewerId, LocalDateTime.now()));
+        LocalDateTime now = LocalDateTime.now().truncatedTo(ChronoUnit.MICROS);
+        RecommendationCycle cycle = entityManager.persist(
+            new RecommendationCycle(viewerId, 100L, 0L, now));
+        RecommendationBatch batch = entityManager.persist(new RecommendationBatch(
+            viewerId, cycle.getId(), RecommendationGenerationType.DEFAULT,
+            RecommendationBatchStatus.ACTIVE, now, now));
         entityManager.persist(new RecommendationItem(batch.getId(), candidateId, 1));
         entityManager.flush();
         assertThat(recommendationItemRepository.findEligibleItems(batch.getId(), viewerId,
@@ -88,6 +96,32 @@ class FlywayJpaIntegrationTest {
             .singleElement().satisfies(row -> assertThat(row.job()).isEqualTo(JobCategory.IT_DATA));
         assertThat(likeRepository.findReceivedPendingLikes(candidateId, null, PageRequest.of(0, 10)))
             .singleElement().satisfies(row -> assertThat(row.job()).isEqualTo(JobCategory.OTHER));
+    }
+
+    @Test
+    void 추천_배치의_사이클_정보와_아이템의_시뮬레이션_요청_여부가_저장된다() {
+        Profile viewer = activeProfile("배치회원", JobCategory.OTHER);
+        Profile candidate = activeProfile("추천후보", JobCategory.IT_DATA);
+        LocalDateTime now = LocalDateTime.now().truncatedTo(ChronoUnit.MICROS);
+        RecommendationCycle cycle = entityManager.persist(new RecommendationCycle(
+            viewer.getUser().getId(), 100L, 0L, now));
+        RecommendationBatch batch = entityManager.persist(new RecommendationBatch(
+            viewer.getUser().getId(), cycle.getId(), RecommendationGenerationType.PREFERENCE,
+            RecommendationBatchStatus.ACTIVE, now, now));
+        RecommendationItem item = new RecommendationItem(
+            batch.getId(), candidate.getUser().getId(), 1);
+        item.markSimulationRequested();
+        entityManager.persistAndFlush(item);
+        entityManager.clear();
+
+        RecommendationBatch storedBatch = entityManager.find(
+            RecommendationBatch.class, batch.getId());
+        RecommendationItem storedItem = entityManager.find(
+            RecommendationItem.class, item.getId());
+        assertThat(storedBatch.getRecommendationCycleId()).isEqualTo(cycle.getId());
+        assertThat(storedBatch.getStatus()).isEqualTo(RecommendationBatchStatus.ACTIVE);
+        assertThat(storedBatch.getActivatedAt()).isEqualTo(now);
+        assertThat(storedItem.isSimulationRequested()).isTrue();
     }
 
     private Profile activeProfile(String nickname, JobCategory job) {

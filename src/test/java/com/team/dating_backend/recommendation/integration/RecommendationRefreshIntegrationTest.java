@@ -8,10 +8,12 @@ import static org.mockito.BDDMockito.given;
 import com.team.dating_backend.profile.service.ProfileImageGetService;
 import com.team.dating_backend.recommendation.dto.request.RecommendationPreferenceSaveRequest;
 import com.team.dating_backend.recommendation.entity.RecommendationItem;
+import com.team.dating_backend.recommendation.enums.RecommendationBatchStatus;
 import com.team.dating_backend.recommendation.repository.RecommendationBatchRepository;
 import com.team.dating_backend.recommendation.repository.RecommendationItemRepository;
 import com.team.dating_backend.recommendation.repository.RecommendationPreferenceRepository;
 import com.team.dating_backend.recommendation.service.RecommendationBatchCreateService;
+import com.team.dating_backend.recommendation.service.RecommendationCycleSelectionService;
 import com.team.dating_backend.recommendation.service.RecommendationItemGetService;
 import com.team.dating_backend.recommendation.service.RecommendationPreferenceService;
 import com.team.dating_backend.recommendation.service.SimulationRecommendationService;
@@ -91,6 +93,7 @@ class RecommendationRefreshIntegrationTest {
         jdbc.update("delete from user_blocks");
         items.deleteAllInBatch();
         batches.deleteAllInBatch();
+        jdbc.update("delete from recommendation_cycles");
         jdbc.update("delete from profiles");
         preferences.deleteAllInBatch();
         users.deleteAllInBatch();
@@ -105,7 +108,8 @@ class RecommendationRefreshIntegrationTest {
             "insert into profiles (user_id, nickname, created_at, updated_at) values (?, '요청자', now(6), now(6))",
             candidate);
         simulationRecommendations.add(requesterId, candidate);
-        long batchId = batches.findByUserIdAndDeletedAtIsNull(requesterId).orElseThrow().getId();
+        long batchId = batches.findByUserIdAndStatus(
+            requesterId, RecommendationBatchStatus.ACTIVE).orElseThrow().getId();
         simulationRecommendations.add(requesterId, candidate);
         service.refreshRecommendationBatch(requesterId);
 
@@ -128,7 +132,8 @@ class RecommendationRefreshIntegrationTest {
             "insert into recommendation_passes (passer_user_id, passed_user_id, created_at) values (?, ?, now(6))",
             requesterId, candidate);
         simulationRecommendations.add(requesterId, candidate);
-        assertThat(batches.findByUserIdAndDeletedAtIsNull(requesterId)).isEmpty();
+        assertThat(batches.findByUserIdAndStatus(
+            requesterId, RecommendationBatchStatus.ACTIVE)).isEmpty();
     }
 
     @Test
@@ -308,7 +313,8 @@ class RecommendationRefreshIntegrationTest {
     @EnableJpaRepositories("com.team.dating_backend")
     @Import(
         {RecommendationBatchCreateService.class, SimulationRecommendationService.class,
-            RecommendationItemGetService.class, RecommendationPreferenceService.class}
+            RecommendationCycleSelectionService.class, RecommendationItemGetService.class,
+            RecommendationPreferenceService.class}
     )
     static class TestApplication {}
 }

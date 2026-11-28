@@ -7,6 +7,7 @@ import com.team.dating_backend.recommendation.entity.RecommendationCycle;
 import com.team.dating_backend.recommendation.entity.RecommendationPreference;
 import com.team.dating_backend.recommendation.enums.RecommendationCycleStatus;
 import com.team.dating_backend.recommendation.enums.RecommendationErrorCode;
+import com.team.dating_backend.recommendation.enums.RecommendationGenerationType;
 import com.team.dating_backend.recommendation.exception.RecommendationBusinessException;
 import com.team.dating_backend.recommendation.repository.RecommendationCandidatePosition;
 import com.team.dating_backend.recommendation.repository.RecommendationCandidateRepository;
@@ -53,7 +54,8 @@ public class RecommendationCycleSelectionService {
             : selectFromCurrentPosition(requesterUserId, cycle, criteria, limit);
 
         return new RecommendationCycleSelection(
-            cycle.getId(), candidates, cycle.getStatus() == RecommendationCycleStatus.COMPLETED);
+            cycle.getId(), candidates, cycle.getStatus() == RecommendationCycleStatus.COMPLETED,
+            criteria.generationType());
     }
 
     private User activeRequesterForUpdate(Long requesterUserId) {
@@ -160,6 +162,12 @@ public class RecommendationCycleSelectionService {
         List<Gender> candidateGenders = preference == null
             ? RecommendationPreference.defaultTargetGenders(requester.getGender())
             : preference.getPreferredGenders();
+        boolean hasPreferenceFilters = preference != null
+            && (preference.getMinAge() != null || preference.getMaxAge() != null
+                || preference.getMinHeight() != null || preference.getMaxHeight() != null
+                || !religion.isEmpty() || !drinking.isEmpty() || !smoking.isEmpty()
+                || !candidateGenders.equals(
+                    RecommendationPreference.defaultTargetGenders(requester.getGender())));
         LocalDate today = LocalDate.now();
 
         return new CandidateCriteria(
@@ -170,7 +178,10 @@ public class RecommendationCycleSelectionService {
             preference == null ? null : preference.getMaxHeight(),
             religion.isEmpty(), valuesOrAll(religion, Religion.values()),
             drinking.isEmpty(), valuesOrAll(drinking, Drinking.values()),
-            smoking.isEmpty(), valuesOrAll(smoking, Smoking.values()));
+            smoking.isEmpty(), valuesOrAll(smoking, Smoking.values()),
+            hasPreferenceFilters
+                ? RecommendationGenerationType.PREFERENCE
+                : RecommendationGenerationType.DEFAULT);
     }
 
     private static <T> List<T> valuesOrAll(List<T> selected, T[] all) {
@@ -197,5 +208,6 @@ public class RecommendationCycleSelectionService {
         boolean drinkingUnrestricted,
         List<Drinking> drinking,
         boolean smokingUnrestricted,
-        List<Smoking> smoking) {}
+        List<Smoking> smoking,
+        RecommendationGenerationType generationType) {}
 }

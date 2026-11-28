@@ -6,6 +6,7 @@ import java.time.LocalDate;
 
 public record RecommendationItemCandidateRow(
     Long itemId,
+    Integer rankingOrder,
     Long userId,
     LocalDate birthDate,
     String nickname,
