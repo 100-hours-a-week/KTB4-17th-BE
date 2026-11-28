@@ -16,6 +16,10 @@ public interface RecommendationItemRepository extends JpaRepository<Recommendati
     @Query("DELETE FROM RecommendationItem item WHERE item.recommendationBatchId = :batchId AND item.id IN :ids")
     int deleteItems(@Param("batchId") Long batchId, @Param("ids") List<Long> ids);
 
+    @Modifying
+    @Query("DELETE FROM RecommendationItem item WHERE item.recommendationBatchId = :batchId")
+    int deleteAllByBatchId(@Param("batchId") Long batchId);
+
     @Query("""
         SELECT count(item) > 0
         FROM RecommendationItem item
@@ -54,4 +58,20 @@ public interface RecommendationItemRepository extends JpaRepository<Recommendati
         @Param("requesterUserId") Long requesterUserId,
         @Param("cursorRankingOrder") Integer cursorRankingOrder,
         Pageable pageable);
+
+    @Query("""
+        SELECT count(item)
+        FROM RecommendationItem item
+        JOIN RecommendationBatch batch ON batch.id = item.recommendationBatchId
+        JOIN User candidate ON candidate.id = item.candidateUserId
+        JOIN Profile profile ON profile.user = candidate AND profile.deletedAt IS NULL
+        WHERE batch.id = :batchId
+          AND batch.status = com.team.dating_backend.recommendation.enums.RecommendationBatchStatus.ACTIVE
+          AND item.rankingOrder > :rankingOrder
+          AND
+        """ + RecommendationEligibilityQuery.ELIGIBLE_CANDIDATE_PREDICATE)
+    long countEligibleItemsAfterRankingOrder(
+        @Param("batchId") Long batchId,
+        @Param("requesterUserId") Long requesterUserId,
+        @Param("rankingOrder") Integer rankingOrder);
 }

@@ -14,7 +14,7 @@ import com.team.dating_backend.notification.sse.NotificationSseObservation;
 import com.team.dating_backend.common.exception.RequestValidationException;
 import com.team.dating_backend.profile.enums.JobCategory;
 import com.team.dating_backend.recommendation.dto.response.RecommendationBatchCreateResponse;
-import com.team.dating_backend.recommendation.dto.response.RecommendationBatchGetResponse;
+import com.team.dating_backend.recommendation.dto.response.RecommendationBatchTransitionResponse;
 import com.team.dating_backend.recommendation.dto.response.RecommendationCandidateResponse;
 import com.team.dating_backend.recommendation.dto.response.RecommendationItemPageInfo;
 import com.team.dating_backend.recommendation.dto.response.RecommendationItemResponse;
@@ -23,7 +23,7 @@ import com.team.dating_backend.recommendation.dto.response.RecommendationProfile
 import com.team.dating_backend.recommendation.enums.RecommendationErrorCode;
 import com.team.dating_backend.recommendation.exception.RecommendationBusinessException;
 import com.team.dating_backend.recommendation.service.RecommendationBatchCreateService;
-import com.team.dating_backend.recommendation.service.RecommendationBatchGetService;
+import com.team.dating_backend.recommendation.service.RecommendationBatchTransitionService;
 import com.team.dating_backend.recommendation.service.RecommendationItemGetService;
 import com.team.dating_backend.security.ServiceAuthenticationPrincipal;
 import java.time.Instant;
@@ -72,21 +72,22 @@ class RecommendationBatchControllerTest {
     private RecommendationBatchCreateService service;
 
     @MockitoBean
-    private RecommendationBatchGetService recommendationBatchGetService;
+    private RecommendationBatchTransitionService recommendationBatchTransitionService;
 
     @MockitoBean
     private RecommendationItemGetService recommendationItemGetService;
 
     @Test
-    void 배치를_생성하면_201과_ID_생성_시각을_반환한다() throws Exception {
+    void ACTIVE_배치_요청에_현재_사용할_배치를_반환한다() throws Exception {
         given(service.createRecommendationBatch(5L)).willReturn(
             Optional.of(
                 new RecommendationBatchCreateResponse(
                     42L, LocalDateTime.of(2026, 9, 25, 12, 30))));
 
-        mockMvc.perform(post("/api/v1/recommendation-batches"))
-            .andExpect(status().isCreated())
-            .andExpect(jsonPath("$.message").value("recommendation_batch_create_success"))
+        mockMvc.perform(post("/api/v1/recommendation-batches/active"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.message")
+                .value("recommendation_active_batch_prepare_success"))
             .andExpect(jsonPath("$.data.batchId").isNumber())
             .andExpect(jsonPath("$.data.batchId").value(42))
             .andExpect(jsonPath("$.data.createdAt").value("2026-09-25T12:30:00"));
@@ -97,10 +98,58 @@ class RecommendationBatchControllerTest {
     void 후보가_없으면_204와_빈_본문을_반환한다() throws Exception {
         given(service.createRecommendationBatch(5L)).willReturn(Optional.empty());
 
-        mockMvc.perform(post("/api/v1/recommendation-batches"))
+        mockMvc.perform(post("/api/v1/recommendation-batches/active"))
             .andExpect(status().isNoContent())
             .andExpect(content().string(""));
         verify(service).createRecommendationBatch(5L);
+    }
+
+    @Test
+    void READY_배치를_생성하면_201과_배치_정보를_반환한다() throws Exception {
+        given(service.createReadyBatch(5L)).willReturn(
+            Optional.of(new RecommendationBatchCreateResponse(
+                43L, LocalDateTime.of(2026, 9, 25, 12, 35))));
+
+        mockMvc.perform(post("/api/v1/recommendation-batches/ready"))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.message")
+                .value("recommendation_ready_batch_create_success"))
+            .andExpect(jsonPath("$.data.batchId").value(43))
+            .andExpect(jsonPath("$.data.createdAt").value("2026-09-25T12:35:00"));
+        verify(service).createReadyBatch(5L);
+    }
+
+    @Test
+    void READY_배치로_만들_후보가_없으면_204를_반환한다() throws Exception {
+        given(service.createReadyBatch(5L)).willReturn(Optional.empty());
+
+        mockMvc.perform(post("/api/v1/recommendation-batches/ready"))
+            .andExpect(status().isNoContent())
+            .andExpect(content().string(""));
+        verify(service).createReadyBatch(5L);
+    }
+
+    @Test
+    void 배치를_전환하면_200과_새_ACTIVE_배치_ID를_반환한다() throws Exception {
+        given(recommendationBatchTransitionService.transition(5L, 42L))
+            .willReturn(Optional.of(new RecommendationBatchTransitionResponse(43L)));
+
+        mockMvc.perform(post("/api/v1/recommendation-batches/42/transition"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.message").value("recommendation_batch_transition_success"))
+            .andExpect(jsonPath("$.data.batchId").value(43));
+        verify(recommendationBatchTransitionService).transition(5L, 42L);
+    }
+
+    @Test
+    void 전환할_READY_배치가_없으면_204를_반환한다() throws Exception {
+        given(recommendationBatchTransitionService.transition(5L, 42L))
+            .willReturn(Optional.empty());
+
+        mockMvc.perform(post("/api/v1/recommendation-batches/42/transition"))
+            .andExpect(status().isNoContent())
+            .andExpect(content().string(""));
+        verify(recommendationBatchTransitionService).transition(5L, 42L);
     }
 
     @Test
@@ -108,45 +157,7 @@ class RecommendationBatchControllerTest {
         given(service.createRecommendationBatch(5L)).willThrow(
             new RecommendationBusinessException(RecommendationErrorCode.REQUESTER_NOT_ACTIVE));
 
-        mockMvc.perform(post("/api/v1/recommendation-batches"))
-            .andExpect(status().isForbidden())
-            .andExpect(jsonPath("$.errorCode").value("REQUESTER_NOT_ACTIVE"));
-    }
-
-    @Test
-    void 활성_배치가_있으면_200과_배치_ID를_반환한다() throws Exception {
-        given(recommendationBatchGetService.getActiveRecommendationBatch(5L))
-            .willReturn(new RecommendationBatchGetResponse(42L));
-
-        mockMvc.perform(get("/api/v1/recommendation-batches/active"))
-            .andExpect(status().isOk())
-            .andExpect(jsonPath("$.message").value("recommendation_batch_get_success"))
-            .andExpect(jsonPath("$.data.batchId").isNumber())
-            .andExpect(jsonPath("$.data.batchId").value(42))
-            .andExpect(jsonPath("$.data.generationState").doesNotExist())
-            .andExpect(jsonPath("$.data.createdAt").doesNotExist())
-            .andExpect(jsonPath("$.data.emptyState").doesNotExist());
-        verify(recommendationBatchGetService).getActiveRecommendationBatch(5L);
-    }
-
-    @Test
-    void 활성_배치가_없으면_200과_배치_ID로_null을_반환한다() throws Exception {
-        given(recommendationBatchGetService.getActiveRecommendationBatch(5L))
-            .willReturn(new RecommendationBatchGetResponse(null));
-
-        mockMvc.perform(get("/api/v1/recommendation-batches/active"))
-            .andExpect(status().isOk())
-            .andExpect(jsonPath("$.message").value("recommendation_batch_get_success"))
-            .andExpect(jsonPath("$.data.batchId").value(nullValue()));
-        verify(recommendationBatchGetService).getActiveRecommendationBatch(5L);
-    }
-
-    @Test
-    void 비활성_사용자의_조회는_403을_반환한다() throws Exception {
-        given(recommendationBatchGetService.getActiveRecommendationBatch(5L)).willThrow(
-            new RecommendationBusinessException(RecommendationErrorCode.REQUESTER_NOT_ACTIVE));
-
-        mockMvc.perform(get("/api/v1/recommendation-batches/active"))
+        mockMvc.perform(post("/api/v1/recommendation-batches/active"))
             .andExpect(status().isForbidden())
             .andExpect(jsonPath("$.errorCode").value("REQUESTER_NOT_ACTIVE"));
     }
@@ -174,7 +185,7 @@ class RecommendationBatchControllerTest {
         given(recommendationItemGetService.getRecommendationItems(5L, 42L, 100L))
             .willReturn(new RecommendationItemsGetResponse(
                 List.of(new RecommendationItemResponse(101L, candidate)),
-                new RecommendationItemPageInfo(101L, true, 42L)));
+                new RecommendationItemPageInfo(101L, true, 42L, 60)));
 
         mockMvc.perform(get("/api/v1/recommendation-batches/42/items")
             .param("cursor", "100"))
@@ -202,7 +213,8 @@ class RecommendationBatchControllerTest {
             .andExpect(jsonPath("$.data.items[0].capabilities").doesNotExist())
             .andExpect(jsonPath("$.data.pageInfo.nextCursor").value(101))
             .andExpect(jsonPath("$.data.pageInfo.hasNext").value(true))
-            .andExpect(jsonPath("$.data.pageInfo.batchId").value(42));
+            .andExpect(jsonPath("$.data.pageInfo.batchId").value(42))
+            .andExpect(jsonPath("$.data.pageInfo.remainingCount").value(60));
     }
 
     @Test

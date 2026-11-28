@@ -137,6 +137,28 @@ class RecommendationProfileAccessIntegrationTest {
     }
 
     @Test
+    void 잔여_후보_수는_커서_뒤의_적합_아이템만_계산한다() {
+        User passedCandidate = activeUser(Gender.FEMALE, LocalDate.of(1996, 1, 1));
+        profile(passedCandidate, (short) 170, Religion.NONE, Drinking.NEVER,
+            Smoking.NON_SMOKER);
+        entityManager.persist(new RecommendationItem(
+            batch.getId(), passedCandidate.getId(), 2));
+        User remainingCandidate = activeUser(Gender.FEMALE, LocalDate.of(1996, 1, 1));
+        profile(remainingCandidate, (short) 170, Religion.NONE, Drinking.NEVER,
+            Smoking.NON_SMOKER);
+        entityManager.persist(new RecommendationItem(
+            batch.getId(), remainingCandidate.getId(), 3));
+        entityManager.flush();
+        jdbcTemplate.update("""
+            insert into recommendation_passes (passer_user_id, passed_user_id, created_at)
+            values (?, ?, ?)
+            """, requester.getId(), passedCandidate.getId(), LocalDateTime.now());
+
+        assertThat(repository.countEligibleItemsAfterRankingOrder(
+            batch.getId(), requester.getId(), 1)).isEqualTo(1);
+    }
+
+    @Test
     void 다른_사용자의_추천_배치는_조회_권한을_부여하지_않는다() {
         User otherViewer = activeUser();
         entityManager.flush();

@@ -9,4 +9,6 @@ public interface RecommendationBatchRepository extends JpaRepository<Recommendat
 
     Optional<RecommendationBatch> findByUserIdAndStatus(
         Long userId, RecommendationBatchStatus status);
+
+    boolean existsByRecommendationCycleId(Long recommendationCycleId);
 }

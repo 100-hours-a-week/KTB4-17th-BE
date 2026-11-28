@@ -39,6 +39,32 @@ public class RecommendationBatchCreateService {
     }
 
     @Transactional
+    public Optional<RecommendationBatchCreateResponse> createReadyBatch(
+        Long requesterUserId) {
+        activeRequesterForUpdate(requesterUserId);
+        recommendationBatchRepository
+            .findByUserIdAndStatus(requesterUserId, RecommendationBatchStatus.ACTIVE)
+            .orElseThrow(() -> new RecommendationBusinessException(
+                RecommendationErrorCode.RESOURCE_NOT_AVAILABLE));
+        Optional<RecommendationBatch> existingReadyBatch = recommendationBatchRepository
+            .findByUserIdAndStatus(requesterUserId, RecommendationBatchStatus.READY);
+        if (existingReadyBatch.isPresent()) {
+            return existingReadyBatch.map(this::response);
+        }
+
+        RecommendationCycleSelection selection = cycleSelectionService
+            .selectCandidates(requesterUserId, BATCH_SIZE);
+        if (selection.candidates().isEmpty() && selection.isCycleCompleted()) {
+            selection = cycleSelectionService.selectCandidates(requesterUserId, BATCH_SIZE);
+        }
+        if (selection.candidates().isEmpty()) {
+            return Optional.empty();
+        }
+        return Optional.of(response(saveBatch(
+            requesterUserId, selection, RecommendationBatchStatus.READY)));
+    }
+
+    @Transactional
     public RecommendationBatch getOrCreateActiveBatchForSimulation(Long requesterUserId) {
         return createActiveBatch(requesterUserId, true).orElseThrow();
     }
@@ -58,14 +84,22 @@ public class RecommendationBatchCreateService {
             return Optional.empty();
         }
 
+        return Optional.of(saveBatch(
+            requesterUserId, selection, RecommendationBatchStatus.ACTIVE));
+    }
+
+    private RecommendationBatch saveBatch(
+        Long requesterUserId,
+        RecommendationCycleSelection selection,
+        RecommendationBatchStatus status) {
         LocalDateTime now = LocalDateTime.now();
         RecommendationBatch batch = recommendationBatchRepository.save(new RecommendationBatch(
             requesterUserId,
             selection.cycleId(),
             selection.generationType(),
-            RecommendationBatchStatus.ACTIVE,
+            status,
             now,
-            now));
+            status == RecommendationBatchStatus.ACTIVE ? now : null));
         List<RecommendationCandidatePosition> shuffled = new ArrayList<>(selection.candidates());
         Collections.shuffle(shuffled);
         List<RecommendationItem> items = new ArrayList<>(shuffled.size());
@@ -76,7 +110,7 @@ public class RecommendationBatchCreateService {
         if (!items.isEmpty()) {
             recommendationItemRepository.saveAll(items);
         }
-        return Optional.of(batch);
+        return batch;
     }
 
     @Transactional

@@ -67,6 +67,9 @@ class RecommendationItemGetServiceTest {
         given(recommendationItemRepository.findEligibleItems(
             42L, 5L, null, PageRequest.of(0, 21)))
             .willReturn(rows);
+        given(recommendationItemRepository.countEligibleItemsAfterRankingOrder(
+            42L, 5L, 20))
+            .willReturn(1L);
         given(profileImageGetService.getProfileImagesByUserIds(
             LongStream.rangeClosed(21L, 40L).boxed().toList()))
             .willReturn(Map.of(
@@ -111,6 +114,7 @@ class RecommendationItemGetServiceTest {
         assertThat(response.pageInfo().nextCursor()).isEqualTo(20L);
         assertThat(response.pageInfo().hasNext()).isTrue();
         assertThat(response.pageInfo().batchId()).isEqualTo(42L);
+        assertThat(response.pageInfo().remainingCount()).isEqualTo(1);
     }
 
     @Test
@@ -126,6 +130,7 @@ class RecommendationItemGetServiceTest {
         assertThat(response.items().getFirst().candidate().images()).isEmpty();
         assertThat(response.pageInfo().nextCursor()).isNull();
         assertThat(response.pageInfo().hasNext()).isFalse();
+        assertThat(response.pageInfo().remainingCount()).isZero();
     }
 
     @Test
@@ -137,6 +142,9 @@ class RecommendationItemGetServiceTest {
         given(recommendationItemRepository.findEligibleItems(
             42L, 5L, null, PageRequest.of(0, 21)))
             .willReturn(firstQueryRows);
+        given(recommendationItemRepository.countEligibleItemsAfterRankingOrder(
+            42L, 5L, 20))
+            .willReturn(1L);
         given(recommendationItemRepository.findEligibleItems(
             42L, 5L, 20, PageRequest.of(0, 21)))
             .willReturn(List.of(row(121L, 21, 61L)));
@@ -168,6 +176,7 @@ class RecommendationItemGetServiceTest {
         assertThat(response.items()).isEmpty();
         assertThat(response.pageInfo().nextCursor()).isNull();
         assertThat(response.pageInfo().hasNext()).isFalse();
+        assertThat(response.pageInfo().remainingCount()).isZero();
         verify(profileImageGetService).getProfileImagesByUserIds(List.of());
     }
 
