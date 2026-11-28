@@ -12,7 +12,6 @@ import com.team.dating_backend.user.enums.UserStatus;
 import com.team.dating_backend.user.repository.UserRepository;
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -53,15 +52,11 @@ public class SimulationRecommendationService {
             .mapToInt(RecommendationItem::getRankingOrder)
             .max()
             .orElse(0);
-        Optional<RecommendationItem> existingItem = stored.stream()
-            .filter(item -> item.getCandidateUserId().equals(recommendation.getCandidateUserId()))
-            .findFirst();
-        if (existingItem.isPresent()) {
-            existingItem.orElseThrow().markSimulationRequested();
-        } else {
+        boolean isAlreadyIncluded = stored.stream()
+            .anyMatch(item -> item.getCandidateUserId().equals(recommendation.getCandidateUserId()));
+        if (!isAlreadyIncluded) {
             RecommendationItem item = new RecommendationItem(
                 batchId, recommendation.getCandidateUserId(), Math.incrementExact(lastRank));
-            item.markSimulationRequested();
             items.save(item);
         }
         recommendation.includeIn(recommendationCycleId);

@@ -140,7 +140,6 @@ class AiSimulationRecommendationIntegrationTest {
             .anySatisfy(item -> {
                 assertThat(item.getCandidateUserId()).isEqualTo(requester);
                 assertThat(item.getRankingOrder()).isEqualTo(2);
-                assertThat(item.isSimulationRequested()).isTrue();
             });
         assertThat(recommendations.findAll()).singleElement().satisfies(recommendation -> {
             assertThat(recommendation.getStatus()).isEqualTo(SimulationRecommendationStatus.INCLUDED);
@@ -150,7 +149,7 @@ class AiSimulationRecommendationIntegrationTest {
     }
 
     @Test
-    void READY_배치에_이미_있는_AI_후보는_순서를_유지하고_AI_요청_여부만_반영한다() {
+    void READY_배치에_이미_있는_AI_후보는_중복_추가하지_않고_순서를_유지한다() {
         Long existingCandidate = user("일반후보");
         RecommendationBatch ready = readyBatch();
         items.save(new RecommendationItem(ready.getId(), requester, 1));
@@ -164,8 +163,12 @@ class AiSimulationRecommendationIntegrationTest {
             .singleElement()
             .satisfies(item -> {
                 assertThat(item.getRankingOrder()).isEqualTo(1);
-                assertThat(item.isSimulationRequested()).isTrue();
             });
+        assertThat(recommendations.findAll()).singleElement().satisfies(recommendation -> {
+            assertThat(recommendation.getStatus()).isEqualTo(SimulationRecommendationStatus.INCLUDED);
+            assertThat(recommendation.getRecommendationCycleId())
+                .isEqualTo(ready.getRecommendationCycleId());
+        });
     }
 
     @Test

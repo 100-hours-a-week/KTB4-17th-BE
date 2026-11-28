@@ -52,7 +52,7 @@ class RecommendationBatchStorageMigrationIntegrationTest {
             VALUES (1, 1, 20, 1, TRUE)
             """);
 
-        migrateToVersion(null);
+        migrateToVersion("40");
 
         assertThat(jdbc.queryForObject(
             "SELECT COUNT(*) FROM recommendation_items", Long.class)).isZero();
@@ -117,7 +117,9 @@ class RecommendationBatchStorageMigrationIntegrationTest {
                  recommendation_random_key)
             VALUES
                 (10, '1996-01-01', NOW(6), NOW(6), '회원', NOW(6),
-                 'NOT_VERIFIED', 'MALE', 'PENDING', 'ACTIVE', 100)
+                 'NOT_VERIFIED', 'MALE', 'PENDING', 'ACTIVE', 100),
+                (20, '1996-01-01', NOW(6), NOW(6), '후보', NOW(6),
+                 'NOT_VERIFIED', 'FEMALE', 'PENDING', 'ACTIVE', 200)
             """);
         jdbc.update("""
             INSERT INTO recommendation_cycles

@@ -99,7 +99,7 @@ class FlywayJpaIntegrationTest {
     }
 
     @Test
-    void 추천_배치의_사이클_정보와_아이템의_시뮬레이션_요청_여부가_저장된다() {
+    void 추천_배치의_사이클_정보와_아이템의_후보_및_노출_순서가_저장된다() {
         Profile viewer = activeProfile("배치회원", JobCategory.OTHER);
         Profile candidate = activeProfile("추천후보", JobCategory.IT_DATA);
         LocalDateTime now = LocalDateTime.now().truncatedTo(ChronoUnit.MICROS);
@@ -110,7 +110,6 @@ class FlywayJpaIntegrationTest {
             RecommendationBatchStatus.ACTIVE, now, now));
         RecommendationItem item = new RecommendationItem(
             batch.getId(), candidate.getUser().getId(), 1);
-        item.markSimulationRequested();
         entityManager.persistAndFlush(item);
         entityManager.clear();
 
@@ -121,7 +120,8 @@ class FlywayJpaIntegrationTest {
         assertThat(storedBatch.getRecommendationCycleId()).isEqualTo(cycle.getId());
         assertThat(storedBatch.getStatus()).isEqualTo(RecommendationBatchStatus.ACTIVE);
         assertThat(storedBatch.getActivatedAt()).isEqualTo(now);
-        assertThat(storedItem.isSimulationRequested()).isTrue();
+        assertThat(storedItem.getCandidateUserId()).isEqualTo(candidate.getUser().getId());
+        assertThat(storedItem.getRankingOrder()).isEqualTo(1);
     }
 
     private Profile activeProfile(String nickname, JobCategory job) {

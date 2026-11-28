@@ -172,8 +172,6 @@ class RecommendationBatchCreateServiceIntegrationTest {
         assertThat(stored.subList(300, 302))
             .extracting(RecommendationItem::getCandidateUserId)
             .containsExactly(firstAiCandidate, secondAiCandidate);
-        assertThat(stored.subList(300, 302))
-            .allSatisfy(item -> assertThat(item.isSimulationRequested()).isTrue());
         RecommendationBatch readyBatch = batchRepository.findById(readyBatchId).orElseThrow();
         assertThat(simulationRecommendationRepository.findAll())
             .allSatisfy(recommendation -> {
@@ -198,7 +196,13 @@ class RecommendationBatchCreateServiceIntegrationTest {
             .satisfies(item -> {
                 assertThat(item.getCandidateUserId()).isEqualTo(aiCandidate);
                 assertThat(item.getRankingOrder()).isEqualTo(1);
-                assertThat(item.isSimulationRequested()).isTrue();
+            });
+        assertThat(simulationRecommendationRepository.findAll()).singleElement()
+            .satisfies(recommendation -> {
+                assertThat(recommendation.getStatus())
+                    .isEqualTo(SimulationRecommendationStatus.INCLUDED);
+                assertThat(recommendation.getRecommendationCycleId()).isEqualTo(
+                    batchRepository.findById(activeBatchId).orElseThrow().getRecommendationCycleId());
             });
     }
 

@@ -42,13 +42,6 @@ public class RecommendationItem {
     @Column(name = "ranking_order", nullable = false)
     private Integer rankingOrder;
 
-    @Column(name = "is_simulation_requested", nullable = false)
-    private boolean isSimulationRequested;
-
-    public void markSimulationRequested() {
-        this.isSimulationRequested = true;
-    }
-
     public RecommendationItem(Long recommendationBatchId, Long candidateUserId,
         Integer rankingOrder) {
         this.recommendationBatchId = recommendationBatchId;

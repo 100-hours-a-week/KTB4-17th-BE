@@ -118,7 +118,6 @@ public class RecommendationBatchCreateService {
         for (SimulationRecommendation recommendation : simulationRecommendations) {
             RecommendationItem item = new RecommendationItem(
                 batch.getId(), recommendation.getCandidateUserId(), items.size() + 1);
-            item.markSimulationRequested();
             items.add(item);
             recommendation.includeIn(selection.cycleId());
         }
