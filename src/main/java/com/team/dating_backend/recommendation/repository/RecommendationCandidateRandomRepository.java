@@ -9,7 +9,7 @@ import java.util.List;
 
 public interface RecommendationCandidateRandomRepository {
 
-    List<RecommendationCandidatePosition> findEligibleCandidatePositionsByGenders(
+    List<RecommendationCandidatePosition> findEligibleCandidatePositionsAfterCursor(
         Long requesterUserId,
         List<Gender> candidateGenders,
         LocalDate birthDateAfter,
@@ -24,5 +24,24 @@ public interface RecommendationCandidateRandomRepository {
         List<Smoking> smoking,
         Long afterRandomKey,
         Long afterUserId,
+        int limit);
+
+    List<RecommendationCandidatePosition> findEligibleCandidatePositionsInWrappedRange(
+        Long requesterUserId,
+        List<Gender> candidateGenders,
+        LocalDate birthDateAfter,
+        LocalDate birthDateOnOrBefore,
+        Short minHeight,
+        Short maxHeight,
+        boolean religionUnrestricted,
+        List<Religion> religion,
+        boolean drinkingUnrestricted,
+        List<Drinking> drinking,
+        boolean smokingUnrestricted,
+        List<Smoking> smoking,
+        Long afterRandomKey,
+        Long afterUserId,
+        Long throughRandomKey,
+        Long throughUserId,
         int limit);
 }

@@ -13,10 +13,13 @@ import jakarta.persistence.EntityManager;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -29,6 +32,7 @@ import org.testcontainers.mysql.MySQLContainer;
     }
 )
 @Testcontainers(disabledWithoutDocker = true)
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class RecommendationCandidateRandomQueryIntegrationTest {
 
     @Container
@@ -40,6 +44,17 @@ class RecommendationCandidateRandomQueryIntegrationTest {
 
     @Autowired
     private EntityManager entityManager;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
+    @BeforeAll
+    void createRandomKeyIndex() {
+        jdbcTemplate.execute("""
+            CREATE INDEX idx_users_recommendation_random_key_id
+                ON users (recommendation_random_key, id)
+            """);
+    }
 
     @Test
     void 추천_랜덤_순서에서_커서_이후의_적합_후보를_조회한다() {
@@ -79,15 +94,53 @@ class RecommendationCandidateRandomQueryIntegrationTest {
                 java.util.stream.LongStream.rangeClosed(1, 300).boxed().toList());
     }
 
+    @Test
+    void 순환_구간은_현재_커서를_제외하고_최초_시작점까지_조회한다() {
+        User requester = activeUser(Gender.MALE, 900L);
+        User cursorCandidate = activeCandidate(Gender.FEMALE, 100L);
+        User sameKeyAfterCursor = activeCandidate(Gender.FEMALE, 100L);
+        User middleCandidate = activeCandidate(Gender.FEMALE, 200L);
+        User startCandidate = activeCandidate(Gender.FEMALE, 300L);
+        activeCandidate(Gender.FEMALE, 300L);
+        activeCandidate(Gender.FEMALE, 400L);
+        entityManager.flush();
+
+        assertThat(wrappedPositions(
+            requester.getId(),
+            100L, cursorCandidate.getId(),
+            300L, startCandidate.getId(),
+            300))
+            .containsExactly(
+                new RecommendationCandidatePosition(sameKeyAfterCursor.getId(), 100L),
+                new RecommendationCandidatePosition(middleCandidate.getId(), 200L),
+                new RecommendationCandidatePosition(startCandidate.getId(), 300L));
+    }
+
     private List<RecommendationCandidatePosition> positions(
         Long requesterUserId, Long afterRandomKey, Long afterUserId, int limit) {
-        return repository.findEligibleCandidatePositionsByGenders(
+        return repository.findEligibleCandidatePositionsAfterCursor(
             requesterUserId, List.of(Gender.FEMALE),
             null, null, (short) 160, null,
             true, List.of(Religion.values()),
             true, List.of(Drinking.values()),
             true, List.of(Smoking.values()),
             afterRandomKey, afterUserId, limit);
+    }
+
+    private List<RecommendationCandidatePosition> wrappedPositions(
+        Long requesterUserId,
+        Long afterRandomKey,
+        Long afterUserId,
+        Long throughRandomKey,
+        Long throughUserId,
+        int limit) {
+        return repository.findEligibleCandidatePositionsInWrappedRange(
+            requesterUserId, List.of(Gender.FEMALE),
+            null, null, (short) 160, null,
+            true, List.of(Religion.values()),
+            true, List.of(Drinking.values()),
+            true, List.of(Smoking.values()),
+            afterRandomKey, afterUserId, throughRandomKey, throughUserId, limit);
     }
 
     private User activeCandidate(Gender gender, long randomKey) {
