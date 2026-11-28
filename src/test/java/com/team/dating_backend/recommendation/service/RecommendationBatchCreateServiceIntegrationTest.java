@@ -16,6 +16,7 @@ import com.team.dating_backend.recommendation.enums.RecommendationCycleStatus;
 import com.team.dating_backend.recommendation.enums.SimulationRecommendationStatus;
 import com.team.dating_backend.recommendation.repository.RecommendationBatchRepository;
 import com.team.dating_backend.recommendation.repository.RecommendationCycleRepository;
+import com.team.dating_backend.recommendation.repository.RecommendationItemBulkRepository;
 import com.team.dating_backend.recommendation.repository.RecommendationItemRepository;
 import com.team.dating_backend.recommendation.repository.SimulationRecommendationRepository;
 import com.team.dating_backend.user.entity.User;
@@ -57,7 +58,8 @@ import jakarta.persistence.EntityManager;
         RecommendationBatchCreateService.class,
         RecommendationBatchTransitionService.class,
         RecommendationCycleSelectionService.class,
-        RecommendationPreferenceService.class
+        RecommendationPreferenceService.class,
+        RecommendationItemBulkRepository.class
     }
 )
 @Testcontainers(disabledWithoutDocker = true)
@@ -84,6 +86,9 @@ class RecommendationBatchCreateServiceIntegrationTest {
 
     @MockitoSpyBean
     private RecommendationItemRepository itemRepository;
+
+    @MockitoSpyBean
+    private RecommendationItemBulkRepository itemBulkRepository;
 
     @MockitoSpyBean
     private RecommendationCycleRepository cycleRepository;
@@ -135,7 +140,7 @@ class RecommendationBatchCreateServiceIntegrationTest {
     void 아이템_저장에_실패하면_배치와_사이클_조회_위치를_함께_롤백한다() {
         Fixture fixture = candidates(2);
         simulationCandidate(fixture.requesterUserId(), 20_000L);
-        doThrow(new IllegalStateException()).when(itemRepository).saveAll(any());
+        doThrow(new IllegalStateException()).when(itemBulkRepository).saveAll(any());
 
         assertThatThrownBy(() -> service.createRecommendationBatch(fixture.requesterUserId()))
             .isInstanceOf(IllegalStateException.class);
@@ -239,7 +244,7 @@ class RecommendationBatchCreateServiceIntegrationTest {
         Long activeBatchId = service.createRecommendationBatch(fixture.requesterUserId())
             .orElseThrow()
             .batchId();
-        doThrow(new IllegalStateException()).when(itemRepository).saveAll(any());
+        doThrow(new IllegalStateException()).when(itemBulkRepository).saveAll(any());
 
         assertThatThrownBy(() -> service.createReadyBatch(fixture.requesterUserId()))
             .isInstanceOf(IllegalStateException.class);
@@ -299,7 +304,7 @@ class RecommendationBatchCreateServiceIntegrationTest {
         Long readyBatchId = service.createReadyBatch(fixture.requesterUserId())
             .orElseThrow()
             .batchId();
-        doThrow(new IllegalStateException()).when(itemRepository).saveAll(any());
+        doThrow(new IllegalStateException()).when(itemBulkRepository).saveAll(any());
 
         assertThatThrownBy(() -> preferenceService.savePreferences(
             fixture.requesterUserId(), preferenceWithMaxHeight(170)))

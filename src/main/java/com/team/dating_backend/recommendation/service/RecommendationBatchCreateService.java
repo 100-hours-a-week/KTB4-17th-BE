@@ -12,6 +12,7 @@ import com.team.dating_backend.recommendation.repository.RecommendationBatchRepo
 import com.team.dating_backend.recommendation.repository.RecommendationCandidatePosition;
 import com.team.dating_backend.recommendation.repository.RecommendationCandidateRepository;
 import com.team.dating_backend.recommendation.repository.RecommendationCycleRepository;
+import com.team.dating_backend.recommendation.repository.RecommendationItemBulkRepository;
 import com.team.dating_backend.recommendation.repository.RecommendationItemRepository;
 import com.team.dating_backend.recommendation.repository.SimulationRecommendationRepository;
 import com.team.dating_backend.user.entity.User;
@@ -35,6 +36,7 @@ public class RecommendationBatchCreateService {
     private final UserRepository userRepository;
     private final RecommendationCycleSelectionService cycleSelectionService;
     private final RecommendationBatchRepository recommendationBatchRepository;
+    private final RecommendationItemBulkRepository recommendationItemBulkRepository;
     private final RecommendationItemRepository recommendationItemRepository;
     private final RecommendationCycleRepository recommendationCycleRepository;
     private final RecommendationCandidateRepository recommendationCandidateRepository;
@@ -122,7 +124,7 @@ public class RecommendationBatchCreateService {
             recommendation.includeIn(selection.cycleId());
         }
         if (!items.isEmpty()) {
-            recommendationItemRepository.saveAll(items);
+            recommendationItemBulkRepository.saveAll(items);
         }
         return batch;
     }
