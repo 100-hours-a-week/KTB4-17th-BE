@@ -20,6 +20,7 @@ import com.team.dating_backend.recommendation.repository.RecommendationBatchRepo
 import com.team.dating_backend.recommendation.repository.RecommendationCandidatePosition;
 import com.team.dating_backend.recommendation.repository.RecommendationCandidateRepository;
 import com.team.dating_backend.recommendation.repository.RecommendationCycleRepository;
+import com.team.dating_backend.recommendation.repository.RecommendationItemBulkRepository;
 import com.team.dating_backend.recommendation.repository.RecommendationItemRepository;
 import com.team.dating_backend.recommendation.repository.SimulationRecommendationRepository;
 import com.team.dating_backend.user.entity.User;
@@ -38,6 +39,7 @@ class RecommendationBatchCreateServiceTest {
     private UserRepository userRepository;
     private RecommendationCycleSelectionService cycleSelectionService;
     private RecommendationBatchRepository recommendationBatchRepository;
+    private RecommendationItemBulkRepository recommendationItemBulkRepository;
     private RecommendationItemRepository recommendationItemRepository;
     private RecommendationCycleRepository recommendationCycleRepository;
     private RecommendationCandidateRepository recommendationCandidateRepository;
@@ -49,6 +51,7 @@ class RecommendationBatchCreateServiceTest {
         userRepository = mock(UserRepository.class);
         cycleSelectionService = mock(RecommendationCycleSelectionService.class);
         recommendationBatchRepository = mock(RecommendationBatchRepository.class);
+        recommendationItemBulkRepository = mock(RecommendationItemBulkRepository.class);
         recommendationItemRepository = mock(RecommendationItemRepository.class);
         recommendationCycleRepository = mock(RecommendationCycleRepository.class);
         recommendationCandidateRepository = mock(RecommendationCandidateRepository.class);
@@ -57,6 +60,7 @@ class RecommendationBatchCreateServiceTest {
             userRepository,
             cycleSelectionService,
             recommendationBatchRepository,
+            recommendationItemBulkRepository,
             recommendationItemRepository,
             recommendationCycleRepository,
             recommendationCandidateRepository,
@@ -92,7 +96,7 @@ class RecommendationBatchCreateServiceTest {
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<List<RecommendationItem>> items = ArgumentCaptor.forClass(List.class);
-        verify(recommendationItemRepository).saveAll(items.capture());
+        verify(recommendationItemBulkRepository).saveAll(items.capture());
         assertThat(items.getValue())
             .extracting(RecommendationItem::getCandidateUserId)
             .containsExactlyInAnyOrder(2L, 9L, 11L)
@@ -113,7 +117,8 @@ class RecommendationBatchCreateServiceTest {
 
         assertThat(service.createRecommendationBatch(5L).orElseThrow().batchId()).isEqualTo(42L);
 
-        verifyNoInteractions(cycleSelectionService, recommendationItemRepository);
+        verifyNoInteractions(
+            cycleSelectionService, recommendationItemBulkRepository, recommendationItemRepository);
         verify(recommendationBatchRepository, never()).save(any());
     }
 
@@ -141,7 +146,7 @@ class RecommendationBatchCreateServiceTest {
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<List<RecommendationItem>> items = ArgumentCaptor.forClass(List.class);
-        verify(recommendationItemRepository).saveAll(items.capture());
+        verify(recommendationItemBulkRepository).saveAll(items.capture());
         assertThat(items.getValue())
             .extracting(RecommendationItem::getCandidateUserId)
             .containsExactlyInAnyOrder(12L, 14L);
@@ -164,7 +169,8 @@ class RecommendationBatchCreateServiceTest {
 
         assertThat(service.createReadyBatch(5L).orElseThrow().batchId()).isEqualTo(43L);
 
-        verifyNoInteractions(cycleSelectionService, recommendationItemRepository);
+        verifyNoInteractions(
+            cycleSelectionService, recommendationItemBulkRepository, recommendationItemRepository);
         verify(recommendationBatchRepository, never()).save(any());
     }
 
@@ -187,7 +193,7 @@ class RecommendationBatchCreateServiceTest {
         verify(cycleSelectionService, times(2))
             .selectCandidates(5L, 300);
         verify(recommendationBatchRepository).save(any(RecommendationBatch.class));
-        verify(recommendationItemRepository).saveAll(any());
+        verify(recommendationItemBulkRepository).saveAll(any());
     }
 
     @Test
@@ -199,7 +205,8 @@ class RecommendationBatchCreateServiceTest {
             .extracting("errorCode")
             .isEqualTo(RecommendationErrorCode.RESOURCE_NOT_AVAILABLE);
 
-        verifyNoInteractions(cycleSelectionService, recommendationItemRepository);
+        verifyNoInteractions(
+            cycleSelectionService, recommendationItemBulkRepository, recommendationItemRepository);
     }
 
     @Test
@@ -211,7 +218,7 @@ class RecommendationBatchCreateServiceTest {
         assertThat(service.createRecommendationBatch(5L)).isEmpty();
 
         verify(recommendationBatchRepository, never()).save(any());
-        verifyNoInteractions(recommendationItemRepository);
+        verifyNoInteractions(recommendationItemBulkRepository, recommendationItemRepository);
     }
 
     @Test
@@ -226,7 +233,8 @@ class RecommendationBatchCreateServiceTest {
         }
         given(userRepository.findByIdForUpdate(5L)).willReturn(Optional.empty());
         assertRequesterNotActive();
-        verifyNoInteractions(cycleSelectionService, recommendationItemRepository);
+        verifyNoInteractions(
+            cycleSelectionService, recommendationItemBulkRepository, recommendationItemRepository);
     }
 
     private void givenActiveRequester() {
