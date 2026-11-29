@@ -132,7 +132,7 @@ public class RecommendationCycleSelectionService {
             criteria.religionUnrestricted(), criteria.religion(),
             criteria.drinkingUnrestricted(), criteria.drinking(),
             criteria.smokingUnrestricted(), criteria.smoking(),
-            cycle.getCursorRandomKey(), cycle.getCursorUserId(), limit);
+            cycle.getCursorRandomKey(), cycle.getCursorUserId(), cycle.getId(), limit);
     }
 
     private List<RecommendationCandidatePosition> findInWrappedRange(
@@ -148,7 +148,7 @@ public class RecommendationCycleSelectionService {
             criteria.drinkingUnrestricted(), criteria.drinking(),
             criteria.smokingUnrestricted(), criteria.smoking(),
             cycle.getCursorRandomKey(), cycle.getCursorUserId(),
-            cycle.getStartRandomKey(), cycle.getStartUserId(), limit);
+            cycle.getStartRandomKey(), cycle.getStartUserId(), cycle.getId(), limit);
     }
 
     private CandidateCriteria candidateCriteria(User requester) {

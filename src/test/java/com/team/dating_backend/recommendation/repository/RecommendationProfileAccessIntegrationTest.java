@@ -23,8 +23,10 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import org.hibernate.exception.ConstraintViolationException;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -45,6 +47,7 @@ import org.testcontainers.mysql.MySQLContainer;
     }
 )
 @Testcontainers(disabledWithoutDocker = true)
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class RecommendationProfileAccessIntegrationTest {
 
     @Container
@@ -67,6 +70,14 @@ class RecommendationProfileAccessIntegrationTest {
     private User candidate;
     private RecommendationBatch batch;
     private Profile candidateProfile;
+
+    @BeforeAll
+    void createRandomKeyIndex() {
+        jdbcTemplate.execute("""
+            CREATE INDEX idx_users_recommendation_random_key_id
+                ON users (recommendation_random_key, id)
+            """);
+    }
 
     @BeforeEach
     void setUp() {
@@ -345,7 +356,7 @@ class RecommendationProfileAccessIntegrationTest {
         assertThat(candidates(null, null, (short) 160, (short) 180,
             List.of(Religion.NONE, Religion.CATHOLIC), List.of(Drinking.NEVER, Drinking.SOCIAL),
             List.of(Smoking.NON_SMOKER, Smoking.OCCASIONAL)))
-            .containsExactly(candidate.getId(), selectedAlternative.getId());
+            .containsExactlyInAnyOrder(candidate.getId(), selectedAlternative.getId());
     }
 
     @Test
@@ -384,11 +395,15 @@ class RecommendationProfileAccessIntegrationTest {
         LocalDate birthDateAfter, LocalDate birthDateOnOrBefore,
         Short minHeight, Short maxHeight, List<Religion> religion,
         List<Drinking> drinking, List<Smoking> smoking) {
-        return candidateRepository.findEligibleCandidateIdsByGenders(
+        entityManager.flush();
+        return candidateRepository.findEligibleCandidatePositionsAfterCursor(
             requester.getId(), candidateGenders, birthDateAfter, birthDateOnOrBefore, minHeight, maxHeight,
             religion.isEmpty(), religion.isEmpty() ? List.of(Religion.values()) : religion,
             drinking.isEmpty(), drinking.isEmpty() ? List.of(Drinking.values()) : drinking,
-            smoking.isEmpty(), smoking.isEmpty() ? List.of(Smoking.values()) : smoking);
+            smoking.isEmpty(), smoking.isEmpty() ? List.of(Smoking.values()) : smoking,
+            0L, 0L, batch.getRecommendationCycleId(), 300).stream()
+            .map(RecommendationCandidatePosition::userId)
+            .toList();
     }
 
     private Profile profile(User user, Short height, Religion religion, Drinking drinking, Smoking smoking) {

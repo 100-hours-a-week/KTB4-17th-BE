@@ -13,10 +13,6 @@ public interface RecommendationItemRepository extends JpaRepository<Recommendati
     List<RecommendationItem> findAllByRecommendationBatchId(Long recommendationBatchId);
 
     @Modifying
-    @Query("DELETE FROM RecommendationItem item WHERE item.recommendationBatchId = :batchId AND item.id IN :ids")
-    int deleteItems(@Param("batchId") Long batchId, @Param("ids") List<Long> ids);
-
-    @Modifying
     @Query("DELETE FROM RecommendationItem item WHERE item.recommendationBatchId = :batchId")
     int deleteAllByBatchId(@Param("batchId") Long batchId);
 
