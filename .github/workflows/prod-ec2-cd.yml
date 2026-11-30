@@ -1,0 +1,56 @@
+name: Backend Seoul Production CD
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: [".github/**", "ci/**", "docs/**", "**/*.md"]
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: Existing production image tag or main revision
+        required: true
+        default: 'v1.8.1'
+        type: string
+      mode:
+        description: Verify access or deploy
+        required: true
+        default: verify
+        type: choice
+        options: [verify, deploy]
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: be-seoul-production
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ap-northeast-2
+  STAR23_PRODUCTION_READY: ${{ vars.STAR23_PRODUCTION_READY }}
+
+jobs:
+  production:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      ((github.event_name == 'workflow_dispatch' && inputs.mode == 'verify') ||
+       vars.STAR23_PRODUCTION_READY == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify CI deployment contracts
+        run: python3 -m unittest discover -s ci/tests -p test_ec2_release.py -v
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.STAR23_PROD_AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Verify or deploy immutable image
+        env:
+          IMAGE_TAG: ${{ inputs.image_tag || github.sha }}
+          RELEASE_MODE: ${{ inputs.mode || 'deploy' }}
+        run: python3 ci/ec2_release.py --component be --image-tag "$IMAGE_TAG" --mode "$RELEASE_MODE"
