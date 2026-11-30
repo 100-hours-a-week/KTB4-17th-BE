@@ -4,6 +4,7 @@ on:
     push:
         branches:
             - main
+        paths-ignore: [".github/**", "ci/**", "docs/**", "**/*.md"]
 
 concurrency:
     group: backend-release
@@ -38,4 +39,4 @@ jobs:
                   GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
               run: npx semantic-release
 
-            # Production deployment is owned by Jenkins -> CLOUD/main -> Argo CD (EKS).
+            # Production EC2 deployment is owned by prod-ec2-cd.yml.
