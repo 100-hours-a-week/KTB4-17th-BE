@@ -1,23 +1,7 @@
-# main 운영 배포
+Production deploys to account `549303709378`, Seoul, using GitHub OIDC and a component-specific SSM document. No SSH key or AWS access key is stored in Actions.
 
-`.github/workflows/backend-ci.yml`이 백엔드 검증과 운영 배포의 단일 진입점입니다.
+`STAR23_PRODUCTION_READY` must be `true` and the operator must enable `/opt/star23/migration/production-enabled` on the EC2 host before any deployment. Manual `verify` mode only resolves an existing image and verifies access; it does not build images or start containers. CI-only changes do not trigger production releases.
 
-- main 대상 PR은 배포 도구 검사, 시크릿 검사, 단위·API 테스트, 애플리케이션 빌드를 실행합니다.
-- main 반영 후 검증한 SHA의 이미지를 새 운영계정 `549303709378`의 서울 ECR에 게시하고 고정 SSM 문서로 앱 EC2에 배포합니다.
-- dev 배포와 별도 릴리즈 워크플로를 제거했습니다. CI 파일 변경도 main 검증과 배포 대상입니다.
-- 수동 `verify`는 기존 이미지 접근만 확인하며 `deploy`는 현재 main SHA를 배포합니다. 두 모드 모두 검증 job 성공이 필요합니다.
+Existing image tags are reused. A missing image may be built only from a commit or release tag contained in `origin/main`. The application Dockerfile and source remain unchanged. Deployment uses the resolved ECR digest, a shared host lock, existing protected runtime settings, and health checks. AI runs the existing Alembic migration before container replacement. A failed health check restores the previous container configuration; database migrations require separate recovery if they changed the schema.
 
-운영 배포에는 저장소 변수 `STAR23_PRODUCTION_READY=true`와 호스트의 `/opt/star23/migration/production-enabled`가 모두 필요합니다. 최초 설정은 필수 리뷰·main 반영·이전 검증 완료 후 운영자가 활성화합니다. 이후 main 반영마다 자동 배포합니다.
-
-AWS 인증은 `STAR23_PROD_AWS_ROLE_ARN`의 main 전용 OIDC 역할을 사용합니다. AWS 권한은 배포 job에만 있고 PR과 다른 브랜치는 운영 배포에 진입하지 않습니다.
-
-배포 이미지는 digest로 고정하며 보호된 런타임 설정을 유지합니다. BE와 AI 배포는 호스트 잠금으로 직렬화하고 실제 상태 검사를 수행합니다. 실패하면 이전 컨테이너 설정을 복구합니다. DB 스키마 변경은 별도 복구가 필요합니다.
-
-호스트 배포 도구는 운영자만 설치할 수 있습니다. GitHub 역할은 고정 배포 문서만 실행하며 임의 셸 실행이나 호스트 도구 교체 권한은 없습니다.
-
-
-## 배포 순서와 최신 소스 확인
-
-운영 배포는 저장소별 concurrency 그룹에서 한 번에 하나씩 진행하며 `queue: max`로 대기 중 실행을 보존합니다. 실행이 잠금을 얻은 뒤 GitHub API로 현재 main SHA를 조회하고, 검증한 SHA와 다르면 배포를 중단합니다. 조회 실패도 배포 차단으로 처리합니다. BE·AI는 이미지 게시와 SSM 요청 직전에도 확인하며 FE는 단일 숫자 artifact ID를 확인하고 S3 게시 직전에 main을 다시 확인합니다. verify 모드는 기존 이미지와 AWS 대상에 대한 읽기 전용 검증을 유지합니다.
-
-운영 게이트 활성화 전에는 세 PR의 필수 승인과 main 병합을 완료하고, OIDC 신뢰를 이 통합 워크플로의 main 경로로 제한해야 합니다. 폐기한 CD 워크플로의 과거 실행도 운영 역할을 사용할 수 없어야 합니다. 게이트 활성화 후에는 main 변경 시 테스트·빌드가 성공한 최신 SHA만 새 운영계정 549303709378에 자동 배포합니다.
+The host helper is operator-installed and is not replaced by the GitHub role. Changes to `ci/ec2_deploy_host.py` need operator installation and verification. Existing staging/development workflows retain their separate settings.

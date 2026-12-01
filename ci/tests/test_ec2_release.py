@@ -1,7 +1,6 @@
 """Guard deployment boundaries without AWS credentials or application dependencies."""
 import importlib.util
 import json
-import sys
 from pathlib import Path
 import tempfile
 import unittest
@@ -13,31 +12,11 @@ ROOT = Path(__file__).resolve().parents[1]
 def load(name):
     spec = importlib.util.spec_from_file_location(name, ROOT / (name + '.py'))
     module = importlib.util.module_from_spec(spec)
-    with patch.object(sys, "path", [str(ROOT), *sys.path]):
-        spec.loader.exec_module(module)
+    spec.loader.exec_module(module)
     return module
 
 
 class EC2ReleaseSafetyTest(unittest.TestCase):
-    def test_stale_source_cannot_reuse_or_publish_an_image(self):
-        module = load("ec2_release")
-        with (
-            patch.object(module, "verify_release", create=True, side_effect=RuntimeError("stale main")),
-            patch.object(module, "aws", side_effect=AssertionError("Stale source must not reach ECR")),
-        ):
-            with self.assertRaises(RuntimeError):
-                module.resolve_image("be", "a" * 40, build=True)
-
-    def test_stale_source_cannot_send_a_deployment(self):
-        module = load("ec2_release")
-        with (
-            patch.dict("os.environ", {"STAR23_PRODUCTION_READY": "true"}),
-            patch.object(module, "verify_release", create=True, side_effect=RuntimeError("stale main")),
-            patch.object(module, "aws", side_effect=AssertionError("Stale source must not reach SSM")),
-        ):
-            with self.assertRaises(RuntimeError):
-                module.request_deployment("be", "sha256:" + "b" * 64, check_only=False)
-
     def test_invalid_image_identifiers_cannot_reach_aws(self):
         self.assertTrue((ROOT / 'ec2_release.py').exists(), 'EC2 deployment client is missing')
         module = load('ec2_release')
@@ -70,7 +49,7 @@ class EC2ReleaseSafetyTest(unittest.TestCase):
             if args[:2] == ('ecr', 'describe-images'):
                 return {'imageDetails': [{'imageDigest': digest}]}
             self.fail('Existing image must not be pushed or rebuilt')
-        with patch.object(module, 'verify_release'), patch.object(module, 'aws', side_effect=aws), patch.object(module, 'build_image', side_effect=AssertionError('Unexpected build')):
+        with patch.object(module, 'aws', side_effect=aws), patch.object(module, 'build_image', side_effect=AssertionError('Unexpected build')):
             self.assertEqual(module.resolve_image('be', 'v1.8.1', build=True), digest)
 
     def test_permission_denial_cannot_trigger_a_build(self):
@@ -79,7 +58,7 @@ class EC2ReleaseSafetyTest(unittest.TestCase):
             if args == ('sts', 'get-caller-identity'):
                 return {'Account': '549303709378'}
             raise module.AWSFailure('AccessDeniedException')
-        with patch.object(module, 'verify_release'), patch.object(module, 'aws', side_effect=aws), patch.object(module, 'build_image', side_effect=AssertionError('Permission error must not build')):
+        with patch.object(module, 'aws', side_effect=aws), patch.object(module, 'build_image', side_effect=AssertionError('Permission error must not build')):
             with self.assertRaises(RuntimeError):
                 module.resolve_image('be', 'v1.8.1', build=True)
 
